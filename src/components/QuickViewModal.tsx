@@ -13,7 +13,6 @@ import {
   useAvailableMediaInventory
 } from '../lib/storageService';
 import { useResolvedProductVideo } from '../lib/videoFallback';
-import { SoldBadge, isProductSold } from './SoldBadge';
 
 interface QuickViewModalProps {
   product: Product | null;
@@ -84,12 +83,11 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
   const currentPrice = product.price;
   const currentMrp = product.mrp > 0 ? product.mrp : product.price;
   const currentStock = selectedVariation?.stock !== undefined ? selectedVariation.stock : product.stock;
-  const isSold = isProductSold(product, selectedVariation);
   const discountPercent = calculateDiscountPercent(currentMrp, currentPrice);
   const hasDiscount = currentMrp > currentPrice && discountPercent > 0;
 
   const handleAddToCart = () => {
-    if (isSold) return;
+    if (currentStock <= 0) return;
     const variationToUse = selectedVariation || {
       id: 'default',
       name: 'Standard',
@@ -188,7 +186,6 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 {discountPercent}% OFF
               </span>
             )}
-            {isSold && <SoldBadge size="md" />}
           </div>
 
           {/* Thumbnails (Images + Video Reel Button) */}
@@ -338,9 +335,9 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
               <div className="flex items-center border border-[#E8DCCF] rounded-lg bg-[#FAF7F2]">
                 <button
                   type="button"
-                  disabled={isSold || quantity <= 1}
+                  disabled={currentStock <= 0 || quantity <= 1}
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="px-3 py-2 text-sm font-semibold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-l-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-3 py-2 text-sm font-semibold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-l-lg cursor-pointer disabled:opacity-40"
                 >
                   -
                 </button>
@@ -349,9 +346,9 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 </span>
                 <button
                   type="button"
-                  disabled={isSold || quantity >= Math.min(50, Math.max(1, currentStock))}
+                  disabled={currentStock <= 0 || quantity >= Math.min(50, Math.max(1, currentStock))}
                   onClick={() => setQuantity(Math.min(50, Math.max(1, currentStock), quantity + 1))}
-                  className="px-3 py-2 text-sm font-semibold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-r-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-3 py-2 text-sm font-semibold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-r-lg cursor-pointer disabled:opacity-40"
                 >
                   +
                 </button>
@@ -360,19 +357,11 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddToCart}
-                disabled={added || isSold}
-                aria-disabled={isSold}
-                className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
-                  isSold
-                    ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed shadow-none'
-                    : 'btn-teak-green cursor-pointer shadow-md active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed'
-                }`}
+                disabled={added || currentStock <= 0}
+                className="flex-1 btn-teak-green py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isSold ? (
-                  <>
-                    <ShoppingBag className="w-4 h-4 text-[#A5988E]" />
-                    <span>Sold — Unavailable</span>
-                  </>
+                {currentStock <= 0 ? (
+                  <span>Out of Stock</span>
                 ) : added ? (
                   <>
                     <Check className="w-4 h-4 text-white" />

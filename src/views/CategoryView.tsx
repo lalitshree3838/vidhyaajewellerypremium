@@ -9,7 +9,6 @@ import {
 } from '../types';
 import { ProductCard } from '../components/ProductCard';
 import { MetadataManager } from '../components/MetadataManager';
-import { isProductSold } from '../components/SoldBadge';
 import { isGenuineProduct, isGenuineImageUrl, isGenuineVideoUrl, resolveCategoryCoverImage } from '../lib/sampleData';
 import {
   JEWELLERY_PLACEHOLDER_IMAGE,
@@ -197,7 +196,7 @@ export const CategoryView: React.FC<CategoryViewProps> = ({
     }
 
     if (inStockOnly) {
-      result = result.filter((p) => !isProductSold(p));
+      result = result.filter((p) => p.inStock);
     }
 
     // Sort

@@ -351,7 +351,6 @@ export function __mergeProductMedia(incoming: Product, fallback?: Product | null
     images: mergedImgs,
     variations: mergedVars,
     videoUrl: rawVid || undefined,
-    isSold: incoming.isSold !== undefined ? Boolean(incoming.isSold) : fallback?.isSold,
     showInShoppingVideos:
       incoming.showInShoppingVideos !== undefined
         ? incoming.showInShoppingVideos
@@ -578,8 +577,7 @@ export function sanitizeProductForFirestore(product: Product): Product {
     ? Math.max(0, Math.round(product.stock))
     : 0;
 
-  const isSold = product.isSold === true;
-  const inStock = !isSold && cleanStock > 0;
+  const inStock = cleanStock > 0;
 
   const cleanImages = Array.isArray(product.images)
     ? product.images
@@ -629,7 +627,6 @@ export function sanitizeProductForFirestore(product: Product): Product {
     images: cleanImages,
     stock: cleanStock,
     inStock,
-    isSold,
     active: product.active !== false,
     status: (product as any).status || (product.active !== false ? 'published' : 'draft'),
     published: (product as any).published !== undefined ? Boolean((product as any).published) : (product.active !== false),
@@ -999,8 +996,7 @@ export async function fetchProducts(): Promise<Product[]> {
         discountPercent,
         images: cleanImgs,
         stock: typeof data.stock === 'number' ? data.stock : 0,
-        inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
-        isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
+        inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
         isFeatured: typeof data.isFeatured === 'boolean' ? data.isFeatured : true,
         isBestseller: Boolean(data.isBestseller),
         isNewArrival: typeof data.isNewArrival === 'boolean' ? data.isNewArrival : true,
@@ -1103,8 +1099,7 @@ export function subscribeToProducts(
             discountPercent,
             images: cleanImgs,
             stock: typeof data.stock === 'number' ? data.stock : 0,
-            inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
-            isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
+            inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
             isFeatured: typeof data.isFeatured === 'boolean' ? data.isFeatured : true,
             isBestseller: Boolean(data.isBestseller),
             isNewArrival: typeof data.isNewArrival === 'boolean' ? data.isNewArrival : true,
@@ -1214,8 +1209,7 @@ export async function fetchProductById(id: string): Promise<Product | null> {
         discountPercent,
         images: cleanImgs,
         stock: typeof data.stock === 'number' ? data.stock : 0,
-        inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
-        isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
+        inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
         isFeatured: data.isFeatured,
         isBestseller: data.isBestseller,
         isNewArrival: data.isNewArrival,

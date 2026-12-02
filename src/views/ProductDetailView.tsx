@@ -31,7 +31,6 @@ import { useAuth } from '../context/AuthContext';
 import { fetchProductReviews, addReview } from '../lib/dbService';
 import { ProductCard } from '../components/ProductCard';
 import { MetadataManager } from '../components/MetadataManager';
-import { SoldBadge, isProductSold } from '../components/SoldBadge';
 import { isGenuineProduct, isGenuineImageUrl, isGenuineVideoUrl } from '../lib/sampleData';
 import { calculateDiscountPercent, formatPrice } from '../lib/priceUtils';
 import { SeamlessLoopVideo } from '../components/SeamlessLoopVideo';
@@ -186,7 +185,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const currentPrice = product.price;
   const currentMrp = product.mrp > 0 ? product.mrp : product.price;
   const currentStock = selectedVariation?.stock !== undefined ? selectedVariation.stock : product.stock;
-  const isSold = isProductSold(product, selectedVariation);
   const currentSku = selectedVariation?.sku || product.id;
   const discountPercent = calculateDiscountPercent(currentMrp, currentPrice);
   const hasDiscount = currentMrp > currentPrice && discountPercent > 0;
@@ -221,7 +219,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   };
 
   const handleAddToCart = (openDrawer: boolean = true) => {
-    if (isSold) return;
+    if (currentStock <= 0) return;
     const varToUse = selectedVariation || {
       id: 'default',
       name: 'Standard',
@@ -238,7 +236,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   };
 
   const handleBuyNow = () => {
-    if (isSold) return;
+    if (currentStock <= 0) return;
     handleAddToCart(false);
     onBuyNowDirect();
   };
@@ -296,7 +294,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           price: currentPrice,
           mrp: currentMrp,
           currency: 'INR',
-          inStock: !isSold,
+          inStock: currentStock > 0,
           image: currentDisplayImage,
           category: product.categoryName,
           material: product.material,
@@ -435,9 +433,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               </span>
             )}
 
-            {/* Luxury SOLD Corner Ribbon (keeps jewellery image completely unchanged & clearly visible) */}
-            {isSold && activeMedia !== 'video' && <SoldBadge size="lg" />}
-
             {/* Zoom & Fullscreen Expand Controls */}
             {activeMedia === 'image' && !imageError && !isDeferredMainImage && isGenuineImageUrl(currentDisplayImage) && (
               <>
@@ -448,9 +443,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     setZoomModalOpen(true);
                     setLightboxZoomed(false);
                   }}
-                  className={`absolute ${
-                    isSold ? 'top-[90px] sm:top-[108px] right-4' : 'top-4 right-4'
-                  } z-10 bg-white/90 hover:bg-white text-[#3B1E22] border border-[#E8DCCF] px-2.5 py-1.5 rounded-full shadow-sm flex items-center gap-1.5 text-[11px] font-semibold transition-all cursor-pointer`}
+                  className="absolute top-4 right-4 z-10 bg-white/90 hover:bg-white text-[#3B1E22] border border-[#E8DCCF] px-2.5 py-1.5 rounded-full shadow-sm flex items-center gap-1.5 text-[11px] font-semibold transition-all cursor-pointer"
                   title="Open Fullscreen Zoom"
                   aria-label="Open Fullscreen Zoom"
                 >
@@ -631,17 +624,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             <div className="flex items-center gap-3 mt-1.5 text-xs text-gray-500">
               <span>SKU: <strong className="text-gray-700">{currentSku}</strong></span>
               <span>•</span>
-              {isSold ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <SoldBadge variant="plaque" size="sm" />
-                  <span className="text-[#5C4D4A] font-semibold">Sold — Currently Unavailable</span>
-                </span>
-              ) : (
-                <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  {`In Stock (${currentStock} left)`}
-                </span>
-              )}
+              <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                <CheckCircle className="w-3.5 h-3.5" />
+                {currentStock > 0 ? `In Stock (${currentStock} left)` : 'Out of Stock'}
+              </span>
             </div>
           </div>
 
@@ -735,7 +721,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <div className="flex items-center border border-[#E8DCCF] rounded-xl bg-[#FAF7F2]">
                 <button
                   type="button"
-                  disabled={isSold || quantity <= 1}
+                  disabled={currentStock <= 0 || quantity <= 1}
                   onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   className="px-4 py-2.5 text-sm font-bold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-l-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -746,7 +732,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 </span>
                 <button
                   type="button"
-                  disabled={isSold || quantity >= Math.min(50, Math.max(1, currentStock))}
+                  disabled={currentStock <= 0 || quantity >= Math.min(50, Math.max(1, currentStock))}
                   onClick={() => setQuantity(Math.min(50, Math.max(1, currentStock), quantity + 1))}
                   className="px-4 py-2.5 text-sm font-bold text-[#3B1E22] hover:bg-[#F4EBE1] rounded-r-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -757,20 +743,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               {/* Add to Cart Button */}
               <button
                 type="button"
-                disabled={isSold}
-                aria-disabled={isSold}
+                disabled={currentStock <= 0}
                 onClick={() => handleAddToCart(true)}
-                className={`flex-1 py-3.5 px-5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all ${
-                  isSold
-                    ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed shadow-none'
-                    : 'btn-teak-green cursor-pointer shadow-md hover:shadow-lg active:scale-98'
-                }`}
+                className="flex-1 btn-teak-green py-3.5 px-5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md hover:shadow-lg active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isSold ? (
-                  <>
-                    <ShoppingBag className="w-4 h-4 text-[#A5988E]" />
-                    <span>Add to Shopping Bag</span>
-                  </>
+                {currentStock <= 0 ? (
+                  <span>Out of Stock</span>
                 ) : addedToast ? (
                   <>
                     <Check className="w-4 h-4 text-white" />
@@ -820,17 +798,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             {/* Buy Now Direct Button */}
             <button
               type="button"
-              disabled={isSold}
-              aria-disabled={isSold}
+              disabled={currentStock <= 0}
               onClick={handleBuyNow}
-              className={`w-full py-3.5 px-6 rounded-xl text-xs font-bold uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
-                isSold
-                  ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed shadow-none'
-                  : 'btn-teak-green cursor-pointer shadow-md hover:shadow-lg active:scale-98'
-              }`}
+              className="w-full btn-teak-green py-3.5 px-6 rounded-xl text-xs font-bold uppercase tracking-widest transition-all cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2 active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <span>{isSold ? 'Sold — Currently Unavailable' : 'Buy Now'}</span>
-              {!isSold && <ArrowRight className="w-4 h-4 text-white" />}
+              <span>{currentStock <= 0 ? 'Currently Out of Stock' : 'Buy Now'}</span>
+              {currentStock > 0 && <ArrowRight className="w-4 h-4 text-white" />}
             </button>
           </div>
 
@@ -1212,16 +1185,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 )}
               </div>
               <button
-                disabled={isSold}
-                aria-disabled={isSold}
+                disabled={currentStock <= 0}
                 onClick={() => {
-                  if (isSold) return;
                   setVideoModalOpen(false);
                   handleAddToCart();
                 }}
-                className="px-5 py-2 rounded-xl bg-[#802336] hover:bg-[#9B2C43] text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-5 py-2 rounded-xl bg-[#802336] hover:bg-[#9B2C43] text-white text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow disabled:opacity-50"
               >
-                {isSold ? 'Sold' : 'Add To Cart'}
+                {currentStock <= 0 ? 'Out of Stock' : 'Add To Cart'}
               </button>
             </div>
           </div>

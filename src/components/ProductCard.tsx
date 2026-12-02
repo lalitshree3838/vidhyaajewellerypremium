@@ -11,7 +11,6 @@ import {
   shouldDeferLocalMediaUrl,
   useAvailableMediaInventory
 } from '../lib/storageService';
-import { SoldBadge, isProductSold } from './SoldBadge';
 
 interface ProductCardProps {
   product: Product;
@@ -120,8 +119,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const currentPrice = product.price;
   const currentMrp = product.mrp > 0 ? product.mrp : product.price;
-  const currentStock = selectedVariation ? selectedVariation.stock : product.stock;
-  const isSold = isProductSold(product, selectedVariation);
   const discountPercent = calculateDiscountPercent(currentMrp, currentPrice);
   const hasDiscount = currentMrp > currentPrice && discountPercent > 0;
 
@@ -129,7 +126,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isSold) return;
     const variationToUse = selectedVariation || {
       id: 'default',
       name: 'Standard',
@@ -147,7 +143,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const handleBuyNow = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isSold) return;
     const variationToUse = selectedVariation || {
       id: 'default',
       name: 'Standard',
@@ -242,18 +237,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           )}
         </div>
 
-        {/* Luxury SOLD Corner Ribbon (keeps jewellery image completely unchanged & visible) */}
-        {isSold && <SoldBadge size="md" />}
+        {/* Badges & Wishlist */}
 
-        {/* Wishlist Button (shifts cleanly beneath ribbon when sold to prevent any overlap) */}
+        {/* Wishlist Button */}
         <button
           onClick={(e) => {
             e.stopPropagation();
             toggleWishlist(product.id);
           }}
-          className={`absolute ${
-            isSold ? 'top-[62px] sm:top-[74px] right-2.5' : 'top-3 right-3'
-          } p-2 rounded-full bg-white/85 hover:bg-white text-[#3B1E22] hover:text-[#802336] backdrop-blur-sm shadow-sm transition-all active:scale-90 z-10 cursor-pointer`}
+          className="absolute top-3 right-3 p-2 rounded-full bg-white/80 hover:bg-white text-[#3B1E22] hover:text-[#802336] backdrop-blur-sm shadow-sm transition-transform active:scale-90 z-10 cursor-pointer"
           title={isInWishlist(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
           aria-label="Wishlist toggle"
         >
@@ -356,8 +348,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
             {/* Stock Availability Badge */}
             {(() => {
-              if (isSold) {
-                return <SoldBadge variant="plaque" size="sm" />;
+              const currentStock = selectedVariation ? selectedVariation.stock : product.stock;
+              if (currentStock <= 0) {
+                return (
+                  <span className="text-[10px] text-red-600 font-bold bg-red-50 border border-red-200 px-2 py-0.5 rounded">
+                    Out of Stock
+                  </span>
+                );
               }
               if (currentStock <= 3) {
                 return (
@@ -374,53 +371,50 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             })()}
           </div>
 
-          {/* Action Buttons: Add to Cart and Buy Now (both disabled when SOLD) */}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={isSold}
-              aria-disabled={isSold}
-              className={`flex-1 py-2.5 px-3 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all duration-200 shadow-sm ${
-                isSold
-                  ? 'bg-[#F3EFEA] text-[#8E8178] cursor-not-allowed border border-[#DFD5C9] shadow-none'
-                  : addedToast
-                  ? 'bg-[#083A2D] text-white ring-2 ring-[#0F5B46] cursor-pointer'
-                  : 'btn-teak-green cursor-pointer'
-              }`}
-            >
-              {isSold ? (
-                <>
-                  <ShoppingBag className="w-3.5 h-3.5 text-[#A5988E]" />
-                  <span>Add to Cart</span>
-                </>
-              ) : addedToast ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-white" />
-                  <span>Added!</span>
-                </>
-              ) : (
-                <>
-                  <ShoppingBag className="w-3.5 h-3.5 text-white" />
-                  <span>Add to Cart</span>
-                </>
-              )}
-            </button>
+          {/* Action Buttons: Add to Cart and Buy Now in Teak Green (#0F5B46) */}
+          {(() => {
+            const currentStock = selectedVariation ? selectedVariation.stock : product.stock;
+            const isOutOfStock = currentStock <= 0;
 
-            <button
-              type="button"
-              onClick={handleBuyNow}
-              disabled={isSold}
-              aria-disabled={isSold}
-              className={`py-2.5 px-3.5 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-200 ${
-                isSold
-                  ? 'bg-[#F3EFEA] text-[#8E8178] cursor-not-allowed border border-[#DFD5C9] shadow-none'
-                  : 'btn-teak-green shadow-sm hover:shadow-md active:scale-98 cursor-pointer'
-              }`}
-            >
-              Buy Now
-            </button>
-          </div>
+            return (
+              <div className="flex gap-2">
+                <button
+                  onClick={handleAddToCart}
+                  disabled={isOutOfStock}
+                  className={`flex-1 py-2.5 px-3 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all duration-200 cursor-pointer shadow-sm ${
+                    isOutOfStock
+                      ? 'bg-gray-200 text-gray-400 cursor-not-allowed border border-gray-200'
+                      : addedToast
+                      ? 'bg-[#083A2D] text-white ring-2 ring-[#0F5B46]'
+                      : 'btn-teak-green'
+                  }`}
+                >
+                  {isOutOfStock ? (
+                    <span>Out of Stock</span>
+                  ) : addedToast ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-white" />
+                      <span>Added!</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="w-3.5 h-3.5 text-white" />
+                      <span>Add to Cart</span>
+                    </>
+                  )}
+                </button>
+
+                {!isOutOfStock && (
+                  <button
+                    onClick={handleBuyNow}
+                    className="btn-teak-green py-2.5 px-3.5 rounded-xl text-[11px] sm:text-xs font-bold uppercase tracking-wider whitespace-nowrap shadow-sm hover:shadow-md active:scale-98"
+                  >
+                    Buy Now
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

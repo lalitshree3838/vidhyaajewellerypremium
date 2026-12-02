@@ -9,7 +9,6 @@ import {
   getProductPrimaryImage,
   useAvailableMediaInventory
 } from '../lib/storageService';
-import { SoldBadge, isProductSold } from '../components/SoldBadge';
 
 interface WishlistViewProps {
   products: Product[];
@@ -29,7 +28,6 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
   const wishlistedProducts = products.filter((p) => wishlistIds.includes(p.id));
 
   const handleMoveToCart = (product: Product) => {
-    if (isProductSold(product, product.variations?.[0])) return;
     const variationToUse = product.variations?.[0] || {
       id: 'default',
       name: 'Standard',
@@ -80,91 +78,77 @@ export const WishlistView: React.FC<WishlistViewProps> = ({
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {wishlistedProducts.map((prod) => {
-          const isSold = isProductSold(prod, prod.variations?.[0]);
-          return (
+        {wishlistedProducts.map((prod) => (
+          <div
+            key={prod.id}
+            className="bg-white rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col justify-between"
+          >
             <div
-              key={prod.id}
-              className="bg-white rounded-2xl border border-[#E8DCCF] overflow-hidden shadow-xs hover:shadow-lg transition-all flex flex-col justify-between"
+              className="relative aspect-[4/5] bg-[#FAF7F2] cursor-pointer flex items-center justify-center"
+              onClick={() => onSelectProduct(prod)}
             >
-              <div
-                className="relative aspect-[4/5] bg-[#FAF7F2] overflow-hidden cursor-pointer flex items-center justify-center"
-                onClick={() => onSelectProduct(prod)}
+              <img
+                src={getProductPrimaryImage(prod, mediaInventory)}
+                alt={prod.name}
+                className="w-full h-full object-contain p-2"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fallbackApplied === '1' || img.src.startsWith('data:image/svg+xml')) return;
+                  img.dataset.fallbackApplied = '1';
+                  img.src = JEWELLERY_PLACEHOLDER_IMAGE;
+                }}
+              />
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleWishlist(prod.id);
+                }}
+                className="absolute top-3 right-3 p-2 rounded-full bg-white/90 text-red-600 hover:bg-white shadow cursor-pointer"
+                title="Remove from wishlist"
               >
-                <img
-                  src={getProductPrimaryImage(prod, mediaInventory)}
-                  alt={prod.name}
-                  className="w-full h-full object-contain p-2"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (img.dataset.fallbackApplied === '1' || img.src.startsWith('data:image/svg+xml')) return;
-                    img.dataset.fallbackApplied = '1';
-                    img.src = JEWELLERY_PLACEHOLDER_IMAGE;
-                  }}
-                />
-                {isSold && <SoldBadge size="md" />}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleWishlist(prod.id);
-                  }}
-                  className={`absolute ${
-                    isSold ? 'top-[62px] sm:top-[74px] right-2.5' : 'top-3 right-3'
-                  } p-2 rounded-full bg-white/90 text-red-600 hover:bg-white shadow cursor-pointer z-10`}
-                  title="Remove from wishlist"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-4 space-y-3">
-                <div>
-                  <span className="text-[10px] text-[#802336] uppercase font-semibold">
-                    {prod.categoryName}
-                  </span>
-                  <h3
-                    onClick={() => onSelectProduct(prod)}
-                    className="font-serif text-sm font-bold text-[#241C1A] hover:text-[#802336] transition-colors line-clamp-1 cursor-pointer"
-                  >
-                    {prod.name}
-                  </h3>
-                  <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-                    <span className="text-sm font-bold text-[#3B1E22]">
-                      {formatPrice(prod.price)}
-                    </span>
-                    {prod.mrp > prod.price && (
-                      <>
-                        <span className="text-xs text-gray-400 line-through">
-                          {formatPrice(prod.mrp)}
-                        </span>
-                        <span className="text-[10px] bg-[#D4AF37] text-[#3B1E22] font-bold px-1.5 py-0.5 rounded leading-none">
-                          {calculateDiscountPercent(prod.mrp, prod.price)}% OFF
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={isSold}
-                  aria-disabled={isSold}
-                  onClick={() => handleMoveToCart(prod)}
-                  className={`w-full py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors ${
-                    isSold
-                      ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed'
-                      : 'btn-teak-green cursor-pointer'
-                  }`}
-                >
-                  <ShoppingBag className={`w-3.5 h-3.5 ${isSold ? 'text-[#A5988E]' : 'text-white'}`} />
-                  <span>{isSold ? 'Sold — Unavailable' : 'Move to Bag'}</span>
-                </button>
-              </div>
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
-          );
-        })}
+
+            <div className="p-4 space-y-3">
+              <div>
+                <span className="text-[10px] text-[#802336] uppercase font-semibold">
+                  {prod.categoryName}
+                </span>
+                <h3
+                  onClick={() => onSelectProduct(prod)}
+                  className="font-serif text-sm font-bold text-[#241C1A] hover:text-[#802336] transition-colors line-clamp-1 cursor-pointer"
+                >
+                  {prod.name}
+                </h3>
+                <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                  <span className="text-sm font-bold text-[#3B1E22]">
+                    {formatPrice(prod.price)}
+                  </span>
+                  {prod.mrp > prod.price && (
+                    <>
+                      <span className="text-xs text-gray-400 line-through">
+                        {formatPrice(prod.mrp)}
+                      </span>
+                      <span className="text-[10px] bg-[#D4AF37] text-[#3B1E22] font-bold px-1.5 py-0.5 rounded leading-none">
+                        {calculateDiscountPercent(prod.mrp, prod.price)}% OFF
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <button
+                onClick={() => handleMoveToCart(prod)}
+                className="w-full btn-teak-green py-2.5 rounded-xl text-xs font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-white" />
+                <span>Move to Bag</span>
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );

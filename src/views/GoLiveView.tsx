@@ -28,7 +28,6 @@ import { Product, ProductVariation, LiveChatMessage, LiveProductShowcase } from 
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { MetadataManager } from '../components/MetadataManager';
-import { SoldBadge, isProductSold } from '../components/SoldBadge';
 import {
   JEWELLERY_PLACEHOLDER_IMAGE,
   getProductPrimaryImage,
@@ -280,7 +279,7 @@ export const GoLiveView: React.FC<GoLiveViewProps> = ({
   };
 
   const handleAddToCartFromLive = () => {
-    if (!pinnedProduct || isProductSold(pinnedProduct, selectedVariation)) return;
+    if (!pinnedProduct) return;
     const variationToUse = selectedVariation || pinnedProduct.variations[0] || {
       id: `${pinnedProduct.id}-default`,
       name: 'Standard Finish',
@@ -306,7 +305,6 @@ export const GoLiveView: React.FC<GoLiveViewProps> = ({
   };
 
   const handleBuyNowDirect = () => {
-    if (!pinnedProduct || isProductSold(pinnedProduct, selectedVariation)) return;
     handleAddToCartFromLive();
     onNavigateCheckout();
   };
@@ -579,13 +577,9 @@ export const GoLiveView: React.FC<GoLiveViewProps> = ({
                         {pinnedProduct.categoryName}
                       </span>
                       <span className="text-gray-400">•</span>
-                      {isProductSold(pinnedProduct, selectedVariation) ? (
-                        <SoldBadge variant="plaque" size="sm" />
-                      ) : (
-                        <span className="text-emerald-400 font-semibold text-[11px]">
-                          {selectedVariation?.stock || pinnedProduct.stock} left in stock
-                        </span>
-                      )}
+                      <span className="text-emerald-400 font-semibold text-[11px]">
+                        {selectedVariation?.stock || pinnedProduct.stock} left in stock
+                      </span>
                     </div>
 
                     <h3 className="font-serif text-sm sm:text-base font-bold text-white line-clamp-1">
@@ -627,42 +621,23 @@ export const GoLiveView: React.FC<GoLiveViewProps> = ({
                 </div>
 
                 {/* Instant Actions */}
-                {(() => {
-                  const isPinnedSold = isProductSold(pinnedProduct, selectedVariation);
-                  return (
-                    <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        disabled={isPinnedSold}
-                        aria-disabled={isPinnedSold}
-                        onClick={handleAddToCartFromLive}
-                        className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 ${
-                          isPinnedSold
-                            ? 'bg-white/10 text-gray-400 border border-white/15 cursor-not-allowed'
-                            : 'btn-teak-green-outline text-white cursor-pointer'
-                        }`}
-                      >
-                        <ShoppingBag className={`w-4 h-4 ${isPinnedSold ? 'text-gray-400' : 'text-white'}`} />
-                        <span>Add to Bag</span>
-                      </button>
+                <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                  <button
+                    onClick={handleAddToCartFromLive}
+                    className="flex-1 sm:flex-none px-4 py-2.5 btn-teak-green-outline text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <ShoppingBag className="w-4 h-4 text-white" />
+                    <span>Add to Bag</span>
+                  </button>
 
-                      <button
-                        type="button"
-                        disabled={isPinnedSold}
-                        aria-disabled={isPinnedSold}
-                        onClick={handleBuyNowDirect}
-                        className={`flex-1 sm:flex-none px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 ${
-                          isPinnedSold
-                            ? 'bg-white/10 text-gray-400 border border-white/15 cursor-not-allowed'
-                            : 'btn-teak-green text-white cursor-pointer shadow-lg'
-                        }`}
-                      >
-                        <span>{isPinnedSold ? 'Sold Out' : 'Instant UPI Buy'}</span>
-                        {!isPinnedSold && <ArrowRight className="w-4 h-4 text-white" />}
-                      </button>
-                    </div>
-                  );
-                })()}
+                  <button
+                    onClick={handleBuyNowDirect}
+                    className="flex-1 sm:flex-none px-6 py-2.5 btn-teak-green text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-lg flex items-center justify-center gap-1.5"
+                  >
+                    <span>Instant UPI Buy</span>
+                    <ArrowRight className="w-4 h-4 text-white" />
+                  </button>
+                </div>
               </div>
             )}
           </div>

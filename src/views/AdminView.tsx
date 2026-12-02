@@ -55,7 +55,6 @@ import { AdminMarketingPanel } from '../components/admin/AdminMarketingPanel';
 import { AdminJewelleryPanel } from '../components/admin/AdminJewelleryPanel';
 import { AdminCashfreeSettingsPanel } from '../components/admin/AdminCashfreeSettingsPanel';
 import { AdminSensitiveActionModal } from '../components/admin/AdminSensitiveActionModal';
-import { SoldBadge, isProductSold } from '../components/SoldBadge';
 import { logAuditEvent } from '../lib/securityService';
 import {
   saveProduct,
@@ -313,7 +312,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Product Filter & Edit Modal State
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
-  const [productStockFilter, setProductStockFilter] = useState<'all' | 'in_stock' | 'sold' | 'low_stock' | 'out_of_stock'>('all');
+  const [productStockFilter, setProductStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all');
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isCreatingNewProduct, setIsCreatingNewProduct] = useState(false);
   const [confirmFirstProductionCreate, setConfirmFirstProductionCreate] = useState(false);
@@ -796,7 +795,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
       }));
 
       const isItemActive = editingProduct.active !== false;
-      const isMarkedSold = Boolean(editingProduct.isSold);
 
       const hadRemovedAllImages =
         productImages.length === 0 && Boolean((editingProduct as any)._imagesCleared);
@@ -817,8 +815,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           .replace(/^-+|-+$/g, '') || `prod-${Date.now()}`,
         discountPercent: discount,
         stock: stockQty,
-        isSold: isMarkedSold,
-        inStock: !isMarkedSold && stockQty > 0,
+        inStock: stockQty > 0,
         price: sellingPrice,
         mrp: originalMrp,
         variations: updatedVariations,
@@ -1097,12 +1094,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleAdjustStock = async (prod: Product, delta: number) => {
     try {
       const newStock = Math.max(0, prod.stock + delta);
-      const nextSold = delta > 0 && newStock > 0 ? false : Boolean(prod.isSold);
       const updated: Product = {
         ...prod,
         stock: newStock,
-        isSold: nextSold,
-        inStock: !nextSold && newStock > 0,
+        inStock: newStock > 0,
         updatedAt: new Date().toISOString()
       };
       await saveProduct(updated, { operationIntent: 'update' });
@@ -1110,39 +1105,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
     } catch (err: any) {
       console.error('Failed to adjust stock:', err);
       setAdminNotice({ type: 'error', text: err?.message || 'Failed to update product stock.' });
-    }
-  };
-
-  const handleToggleProductSold = async (prod: Product) => {
-    try {
-      const currentlySold = isProductSold(prod);
-      const nextSold = !currentlySold;
-      const restoredStock = nextSold ? prod.stock : prod.stock > 0 ? prod.stock : 1;
-      const updatedVariations =
-        !nextSold && Array.isArray(prod.variations) && prod.variations.length > 0 && prod.variations.every((v) => (v.stock ?? 0) <= 0)
-          ? prod.variations.map((v) => ({ ...v, stock: 1 }))
-          : prod.variations;
-
-      const updated: Product = {
-        ...prod,
-        isSold: nextSold,
-        stock: restoredStock,
-        inStock: !nextSold && restoredStock > 0,
-        variations: updatedVariations,
-        updatedAt: new Date().toISOString()
-      };
-      const saved = await saveProduct(updated, { operationIntent: 'update' });
-      setLocalProducts((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
-      await onRefreshData();
-      setAdminNotice({
-        type: 'success',
-        text: nextSold
-          ? `"${prod.name}" marked as SOLD. Luxury SOLD badge is now displayed on the storefront.`
-          : `"${prod.name}" is now AVAILABLE for purchase again.`
-      });
-    } catch (err: any) {
-      console.error('Failed to toggle SOLD status:', err);
-      setAdminNotice({ type: 'error', text: err?.message || 'Failed to update SOLD status.' });
     }
   };
 
@@ -1660,9 +1622,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Filtered products
   const filteredProducts = localProducts.filter((p) => {
     if (productCategoryFilter !== 'all' && p.categoryId !== productCategoryFilter) return false;
-    if (productStockFilter === 'in_stock' && isProductSold(p)) return false;
-    if (productStockFilter === 'sold' && !isProductSold(p)) return false;
-    if (productStockFilter === 'low_stock' && (isProductSold(p) || p.stock > 5)) return false;
+    if (productStockFilter === 'in_stock' && p.stock <= 0) return false;
+    if (productStockFilter === 'low_stock' && (p.stock <= 0 || p.stock > 5)) return false;
     if (productStockFilter === 'out_of_stock' && p.stock > 0) return false;
     if (!productSearch.trim()) return true;
     const q = productSearch.toLowerCase();
@@ -2304,8 +2265,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   className="bg-[#FAF7F2] border border-[#E8DCCF] rounded-xl px-3 py-2 text-xs font-semibold text-gray-700 cursor-pointer focus:outline-none"
                 >
                   <option value="all">All Stock Statuses</option>
-                  <option value="in_stock">Available (&gt;0)</option>
-                  <option value="sold">Marked SOLD</option>
+                  <option value="in_stock">In Stock (&gt;0)</option>
                   <option value="low_stock">Low Stock (≤5)</option>
                   <option value="out_of_stock">Out of Stock (0)</option>
                 </select>
@@ -2339,30 +2299,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <tr key={prod.id} className="hover:bg-[#FAF7F2]/50 transition-colors">
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
-                              <div className="relative flex-shrink-0">
-                                {hasRenderableProductImage(prod, mediaInventory) ? (
-                                  <img
-                                    src={getProductPrimaryImage(prod, mediaInventory)}
-                                    alt=""
-                                    className="w-12 h-12 object-contain bg-white p-0.5 rounded-xl border border-[#E8DCCF]"
-                                    onError={(e) => {
-                                      const imgEl = e.currentTarget;
-                                      if (imgEl.dataset.fallbackApplied === '1' || imgEl.src.startsWith('data:image/svg+xml')) return;
-                                      imgEl.dataset.fallbackApplied = '1';
-                                      imgEl.src = JEWELLERY_PLACEHOLDER_IMAGE;
-                                    }}
-                                  />
-                                ) : (
-                                  <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E8DCCF] flex items-center justify-center text-xs text-[#802336] font-bold">
-                                    VDH
-                                  </div>
-                                )}
-                                {isProductSold(prod) && (
-                                  <span className="absolute -top-1.5 -right-1.5 px-1.5 py-[1px] rounded text-[8px] font-serif font-bold uppercase tracking-widest bg-[#722F37] text-[#D4AF37] border border-[#D4AF37] shadow-xs">
-                                    SOLD
-                                  </span>
-                                )}
-                              </div>
+                              {hasRenderableProductImage(prod, mediaInventory) ? (
+                                <img
+                                  src={getProductPrimaryImage(prod, mediaInventory)}
+                                  alt=""
+                                  className="w-12 h-12 object-contain bg-white p-0.5 rounded-xl border border-[#E8DCCF] flex-shrink-0"
+                                  onError={(e) => {
+                                    const imgEl = e.currentTarget;
+                                    if (imgEl.dataset.fallbackApplied === '1' || imgEl.src.startsWith('data:image/svg+xml')) return;
+                                    imgEl.dataset.fallbackApplied = '1';
+                                    imgEl.src = JEWELLERY_PLACEHOLDER_IMAGE;
+                                  }}
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E8DCCF] flex items-center justify-center flex-shrink-0 text-xs text-[#802336] font-bold">
+                                  VDH
+                                </div>
+                              )}
                               <div>
                                 <h4 className="font-bold text-[#241C1A] text-xs max-w-xs truncate">
                                   {prod.name}
@@ -2450,37 +2403,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           </td>
 
                           <td className="py-3.5 px-4">
-                            <div className="flex flex-col items-start gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleProductActive(prod)}
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
-                                  prod.active
-                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                    : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
-                                }`}
-                                title="Toggle storefront visibility"
-                              >
-                                {prod.active ? 'ACTIVE' : 'INACTIVE'}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleToggleProductSold(prod)}
-                                className={`px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase cursor-pointer transition-all ${
-                                  isProductSold(prod)
-                                    ? 'bg-[#722F37] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#5D242B] shadow-xs'
-                                    : 'bg-[#FAF7F2] text-[#3B1E22] border border-[#DFB982] hover:bg-[#722F37] hover:text-[#D4AF37] hover:border-[#D4AF37]'
-                                }`}
-                                title={
-                                  isProductSold(prod)
-                                    ? 'Marked SOLD — Click to change back to AVAILABLE'
-                                    : 'Click to mark this product as SOLD'
-                                }
-                              >
-                                {isProductSold(prod) ? 'SOLD • Set Available' : 'Mark SOLD'}
-                              </button>
-                            </div>
+                            <button
+                              onClick={() => handleToggleProductActive(prod)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                                prod.active
+                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                  : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+                              }`}
+                            >
+                              {prod.active ? 'ACTIVE' : 'INACTIVE'}
+                            </button>
                           </td>
 
                           <td className="py-3.5 px-4 text-right">
@@ -4037,39 +3969,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     />
                     <span>New Arrival</span>
                   </label>
-                </div>
-
-                {/* Luxury SOLD Status Control */}
-                <div className="pt-2.5 mt-1 border-t border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(editingProduct.isSold)}
-                      onChange={(e) => {
-                        const nextSold = e.target.checked;
-                        const nextStock =
-                          !nextSold && (editingProduct.stock ?? 0) <= 0
-                            ? 1
-                            : editingProduct.stock;
-                        setEditingProduct({
-                          ...editingProduct,
-                          isSold: nextSold,
-                          stock: nextStock,
-                          inStock: !nextSold && nextStock > 0
-                        });
-                      }}
-                      className="w-4 h-4 rounded text-[#161211] focus:ring-[#D4AF37] cursor-pointer"
-                    />
-                    <span className="font-bold text-xs text-[#241C1A]">
-                      Mark Product as SOLD
-                    </span>
-                    {editingProduct.isSold && <SoldBadge variant="plaque" size="sm" />}
-                  </label>
-                  <p className="text-[11px] text-[#5C4D4A]">
-                    {editingProduct.isSold
-                      ? 'Displays luxury SOLD badge on image & disables Add to Cart / Buy Now. Uncheck anytime to make Available.'
-                      : 'Keep unchecked while available for purchase. Toggle anytime.'}
-                  </p>
                 </div>
               </div>
 

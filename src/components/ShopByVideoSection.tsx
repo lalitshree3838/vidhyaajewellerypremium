@@ -32,7 +32,6 @@ import {
   VideoInventoryState
 } from '../lib/videoFallback';
 import { SeamlessLoopVideo, SeamlessLoopVideoHandle } from './SeamlessLoopVideo';
-import { SoldBadge, isProductSold } from './SoldBadge';
 import {
   JEWELLERY_PLACEHOLDER_IMAGE,
   getProductPrimaryImage,
@@ -1104,7 +1103,6 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
 
   const handleAddToCart = (reel: VideoReelItem) => {
     const prod = findMatchingProduct(reel);
-    if (isProductSold(prod)) return;
     const variation: ProductVariation = prod.variations?.[0] || {
       id: `${prod.id}-var-1`,
       name: 'Standard Finish',
@@ -1637,7 +1635,6 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                       <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
                       <span>{displayDuration}</span>
                     </span>
-                    {isProductSold(reel.rawProduct) && <SoldBadge variant="plaque" size="sm" />}
                   </div>
 
                   <button
@@ -1937,108 +1934,84 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
               </button>
             </div>
 
-            {(() => {
-              const modalProd = findMatchingProduct(activeModalReel);
-              const isModalSold = isProductSold(modalProd);
-              return (
-                <div className="md:w-2/5 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-white overflow-y-auto">
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="bg-[#DFB982]/20 text-[#802336] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                        {activeModalReel.category}
-                      </span>
-                      {isModalSold && <SoldBadge variant="plaque" size="sm" />}
-                      <div className="flex items-center gap-1 text-[#B8860B] text-xs font-semibold">
-                        <Star className="w-3.5 h-3.5 fill-[#D4AF37] text-[#D4AF37]" />
-                        <span>4.9 / 5.0 Rating</span>
-                      </div>
-                    </div>
-
-                    <div>
-                      <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#241C1A]">
-                        {activeModalReel.title}
-                      </h3>
-                      <p className="text-xs text-[#5C4D4A] mt-1.5 leading-relaxed">
-                        {activeModalReel.features}
-                      </p>
-                    </div>
-
-                    <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-[#E8DCCF] space-y-1">
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <span className="text-2xl font-serif font-bold text-[#802336]">
-                          {formatPrice(activeModalReel.price)}
-                        </span>
-                        {activeModalReel.mrp > activeModalReel.price && (
-                          <>
-                            <span className="text-sm text-gray-400 line-through">
-                              {formatPrice(activeModalReel.mrp)}
-                            </span>
-                            <span className="text-xs bg-[#D4AF37] text-[#3B1E22] font-bold px-2 py-0.5 rounded shadow-xs uppercase tracking-wider">
-                              {calculateDiscountPercent(activeModalReel.mrp, activeModalReel.price)}% OFF
-                            </span>
-                          </>
-                        )}
-                      </div>
-                      {isModalSold ? (
-                        <span className="text-[11px] text-[#5C4D4A] font-semibold block">
-                          Sold Out • Currently Unavailable for Purchase
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-emerald-700 font-medium block">
-                          ✓ In Stock • Insured Express Dispatch from Atelier
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="text-xs text-gray-600 space-y-1 pt-1">
-                      <p>• Handcrafted in Roorkee, District Haridwar atelier with certified purity</p>
-                      <p>• Packed in signature velvet presentation jewellery box</p>
-                      <p>• 7-Day easy returns & instant UPI payment support</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 pt-4 border-t border-[#E8DCCF]">
-                    <button
-                      type="button"
-                      onClick={() => handleShopNow(activeModalReel)}
-                      className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2"
-                    >
-                      <span>{isModalSold ? 'VIEW DETAILS' : 'SHOP NOW'}</span>
-                      <ArrowRight className="w-4 h-4 text-white" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isModalSold}
-                      aria-disabled={isModalSold}
-                      onClick={() => handleAddToCart(activeModalReel)}
-                      className={`w-full py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors flex items-center justify-center gap-2 ${
-                        isModalSold
-                          ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed shadow-none'
-                          : 'btn-teak-green cursor-pointer'
-                      }`}
-                    >
-                      {isModalSold ? (
-                        <>
-                          <ShoppingBag className="w-4 h-4 text-[#A5988E]" />
-                          <span>SOLD — UNAVAILABLE</span>
-                        </>
-                      ) : addedReelId === activeModalReel.id ? (
-                        <>
-                          <Check className="w-4 h-4 text-white" />
-                          <span>ADDED TO BAG!</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="w-4 h-4 text-white" />
-                          <span>ADD TO SHOPPING BAG</span>
-                        </>
-                      )}
-                    </button>
+            <div className="md:w-2/5 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-white overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <span className="bg-[#DFB982]/20 text-[#802336] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                    {activeModalReel.category}
+                  </span>
+                  <div className="flex items-center gap-1 text-[#B8860B] text-xs font-semibold">
+                    <Star className="w-3.5 h-3.5 fill-[#D4AF37] text-[#D4AF37]" />
+                    <span>4.9 / 5.0 Rating</span>
                   </div>
                 </div>
-              );
-            })()}
+
+                <div>
+                  <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#241C1A]">
+                    {activeModalReel.title}
+                  </h3>
+                  <p className="text-xs text-[#5C4D4A] mt-1.5 leading-relaxed">
+                    {activeModalReel.features}
+                  </p>
+                </div>
+
+                <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-[#E8DCCF] space-y-1">
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <span className="text-2xl font-serif font-bold text-[#802336]">
+                      {formatPrice(activeModalReel.price)}
+                    </span>
+                    {activeModalReel.mrp > activeModalReel.price && (
+                      <>
+                        <span className="text-sm text-gray-400 line-through">
+                          {formatPrice(activeModalReel.mrp)}
+                        </span>
+                        <span className="text-xs bg-[#D4AF37] text-[#3B1E22] font-bold px-2 py-0.5 rounded shadow-xs uppercase tracking-wider">
+                          {calculateDiscountPercent(activeModalReel.mrp, activeModalReel.price)}% OFF
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-emerald-700 font-medium block">
+                    ✓ In Stock • Insured Express Dispatch from Atelier
+                  </span>
+                </div>
+
+                <div className="text-xs text-gray-600 space-y-1 pt-1">
+                  <p>• Handcrafted in Roorkee, District Haridwar atelier with certified purity</p>
+                  <p>• Packed in signature velvet presentation jewellery box</p>
+                  <p>• 7-Day easy returns & instant UPI payment support</p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-4 border-t border-[#E8DCCF]">
+                <button
+                  type="button"
+                  onClick={() => handleShopNow(activeModalReel)}
+                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                >
+                  <span>SHOP NOW</span>
+                  <ArrowRight className="w-4 h-4 text-white" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAddToCart(activeModalReel)}
+                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  {addedReelId === activeModalReel.id ? (
+                    <>
+                      <Check className="w-4 h-4 text-white" />
+                      <span>ADDED TO BAG!</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="w-4 h-4 text-white" />
+                      <span>ADD TO SHOPPING BAG</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
