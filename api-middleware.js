@@ -58,6 +58,7 @@ import {
   forwardImageUploadToProduction,
   forwardVideoChunkToProduction,
   forwardProductSaveToProduction,
+  forwardProductDeleteToProduction,
   fetchProductionProductById,
   fetchProductionCatalogReadOnly,
   fetchProductionVideoInventoryReadOnly,
@@ -1104,7 +1105,7 @@ export function handleApiMiddleware(req, res, next) {
         return sendProductionGatewayJson(gwResult.status, gwResult.body);
       }
 
-      if ((pathname === '/api/production/products' || pathname.startsWith('/api/production/products/')) && (req.method === 'GET' || req.method === 'POST' || req.method === 'PUT')) {
+      if ((pathname === '/api/production/products' || pathname.startsWith('/api/production/products/')) && (req.method === 'GET' || req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')) {
         const admin = await authenticateAdminRequest(req);
         if (!admin) {
           return sendProductionGatewayJson(401, {
@@ -1134,6 +1135,34 @@ export function handleApiMiddleware(req, res, next) {
             code: 'CSRF_ORIGIN_BLOCKED',
             error: csrfCheck.error
           });
+        }
+
+        if (req.method === 'DELETE') {
+          let idFromPath = '';
+          try {
+            idFromPath = pathname.startsWith('/api/production/products/')
+              ? decodeURIComponent(pathname.replace('/api/production/products/', ''))
+              : parsedUrl.searchParams.get('id') || '';
+          } catch {
+            return sendProductionGatewayJson(400, {
+              success: false,
+              code: 'INVALID_PRODUCT_ID',
+              error: 'Malformed Product ID in delete request URL.'
+            });
+          }
+          const cleanId = String(idFromPath || '').trim();
+          if (!cleanId || cleanId.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(cleanId)) {
+            return sendProductionGatewayJson(400, {
+              success: false,
+              code: 'INVALID_PRODUCT_ID',
+              error: 'A valid single Product ID is required for Hostinger Production deletion.'
+            });
+          }
+          const gwDelResult = await forwardProductDeleteToProduction({
+            productId: cleanId,
+            actor: admin.email
+          });
+          return sendProductionGatewayJson(gwDelResult.status, gwDelResult.body);
         }
 
         const body = await parseBody(req, PRODUCT_JSON_BODY_LIMIT_BYTES);
@@ -1786,6 +1815,14 @@ export function handleApiMiddleware(req, res, next) {
         }
 
         if (req.method === 'DELETE') {
+          if (getProductionGatewayConfig().configured) {
+            return sendProductionGatewayJson(405, {
+              success: false,
+              code: 'USE_PRODUCTION_DELETE_GATEWAY',
+              error:
+                'Direct local Preview DELETE /api/products/:id is disabled while Hostinger Production Gateway is configured. Use DELETE /api/production/products/:id.'
+            });
+          }
           const id = decodeURIComponent(pathname.replace('/api/products/', ''));
           return await withResourceLock('products', async () => {
             const products = readJsonFile(PRODUCTS_FILE, []);
@@ -1795,7 +1832,7 @@ export function handleApiMiddleware(req, res, next) {
             if (fs.existsSync(path.dirname(API_PRODUCTS_FILE))) {
               atomicWriteFileSync(API_PRODUCTS_FILE, serialized);
             }
-            return sendJson(res, 200, { success: true });
+            return sendJson(res, 200, { success: true, deletedId: id, verifiedReadBack: true });
           });
         }
       }

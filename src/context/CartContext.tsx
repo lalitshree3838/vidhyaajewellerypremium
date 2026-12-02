@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CartItem, Product, ProductVariation } from '../types';
 import { getProductPrimaryImage } from '../lib/storageService';
+import { isProductSold } from '../components/SoldBadge';
 
 interface CartContextType {
   items: CartItem[];
@@ -177,6 +178,9 @@ export const CartProvider: React.FC<{ products?: Product[]; children: React.Reac
     quantity: number = 1,
     openDrawer: boolean = true
   ) => {
+    if (isProductSold(product, variation)) {
+      return;
+    }
     const itemId = `${product.id}_${variation.id}`;
     const priceToUse = toSafeFiniteAmount(product.price, 0);
     const mrpToUse = Math.max(toSafeFiniteAmount(product.mrp, priceToUse), priceToUse);

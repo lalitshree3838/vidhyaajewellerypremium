@@ -28,6 +28,7 @@ export interface Product {
   images: string[];
   stock: number;
   inStock: boolean;
+  isSold?: boolean;
   isFeatured?: boolean;
   isBestseller?: boolean;
   isNewArrival?: boolean;

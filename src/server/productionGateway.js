@@ -1311,3 +1311,204 @@ export async function forwardProductSaveToProduction({
   };
 }
 
+export async function forwardProductDeleteToProduction({ productId, actor }) {
+  const cfg = getProductionGatewayConfig();
+  if (!cfg.configured) {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        code: 'GATEWAY_NOT_CONFIGURED',
+        error:
+          'Production Delete Gateway is not configured on the Preview server. Set VIDHYAA_PROD_UPLOAD_SECRET in Google AI Studio Settings -> Secrets and restart the Preview server.'
+      }
+    };
+  }
+
+  const cleanId = String(productId || '').trim();
+  if (!cleanId || cleanId.length > 160 || !/^[A-Za-z0-9._:-]+$/.test(cleanId)) {
+    return {
+      status: 400,
+      body: {
+        success: false,
+        code: 'INVALID_PRODUCT_ID',
+        error: 'A valid single Product ID is required for Hostinger Production deletion.'
+      }
+    };
+  }
+
+  const cleanActor = String(actor || '').toLowerCase().trim();
+  if (!cleanActor) {
+    return {
+      status: 401,
+      body: {
+        success: false,
+        code: 'ADMIN_UNAUTHORIZED',
+        error: 'Verified administrator identity is required for Hostinger Production deletion.'
+      }
+    };
+  }
+
+  // Pre-delete read-only lookup on Hostinger Production to confirm the exact record exists
+  const preCheck = await fetchProductionProductById(cleanId);
+  if (preCheck.notFound === true) {
+    return {
+      status: 404,
+      body: {
+        success: false,
+        code: 'PRODUCT_NOT_FOUND',
+        error: `Product "${cleanId}" was not found on Hostinger Production.`
+      }
+    };
+  }
+  if (!preCheck.ok || !preCheck.product || preCheck.product.id !== cleanId) {
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'EXISTING_PRODUCTION_STATE_UNVERIFIED',
+        error: `Could not verify existing Production record for "${cleanId}" before delete (${preCheck.error || 'upstream check failed'}). Deletion aborted.`
+      }
+    };
+  }
+
+  const endpointPath = '/api/products.php';
+  const canonicalQuery = canonicalizeGatewayQuery({ id: cleanId });
+  const emptyBody = Buffer.alloc(0);
+  const authHeader = createGatewayAuthHeader({
+    scope: 'products:delete',
+    method: 'DELETE',
+    endpointPath,
+    canonicalQuery,
+    bodyBuffer: emptyBody,
+    actor: cleanActor
+  });
+
+  let upstreamRes;
+  let upstreamText = '';
+  try {
+    upstreamRes = await fetchWithTimeout(
+      `${cfg.targetOrigin}${endpointPath}?${canonicalQuery}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'X-Vidhyaa-Gateway-Auth': authHeader,
+          Accept: 'application/json'
+        }
+      },
+      30000
+    );
+    upstreamText = await upstreamRes.text();
+  } catch (err) {
+    const isTimeout = err?.name === 'AbortError';
+    return {
+      status: isTimeout ? 504 : 502,
+      body: {
+        success: false,
+        code: 'UPSTREAM_DELETE_UNREACHABLE',
+        error: `Could not reach Hostinger Production delete API: ${isTimeout ? 'request timed out' : err?.message || 'network error'}`
+      }
+    };
+  }
+
+  const trimmed = (upstreamText || '').trim();
+  if (!trimmed || /^<!doctype html|^<html|^</i.test(trimmed)) {
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'UPSTREAM_NON_JSON',
+        error: `Hostinger Production delete API returned HTML/non-JSON (HTTP ${upstreamRes.status}).`,
+        upstreamStatus: upstreamRes.status
+      }
+    };
+  }
+
+  let data = null;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    data = null;
+  }
+
+  if (
+    !upstreamRes.ok ||
+    !data ||
+    data.success !== true ||
+    data.verifiedReadBack !== true ||
+    data.deletedId !== cleanId
+  ) {
+    const isLegacyHostingerSessionOnlyDelete =
+      upstreamRes.status === 401 &&
+      data &&
+      data.gatewayAuth === undefined &&
+      typeof data.error === 'string' &&
+      /valid verified administrator session is required/i.test(data.error);
+
+    if (isLegacyHostingerSessionOnlyDelete) {
+      return {
+        status: 503,
+        body: {
+          success: false,
+          code: 'HOSTINGER_DELETE_GATEWAY_NOT_DEPLOYED',
+          error:
+            'Hostinger Production is still running the previous api/products.php (which only accepts live-domain Admin sessions for DELETE). Upload api/admin/_gateway_auth.php and api/products.php from VIDHYAA_PRODUCTION_DELETE_GATEWAY_DEPLOY.zip to Hostinger public_html/ to enable verified deletions from Preview.',
+          upstreamStatus: 401
+        }
+      };
+    }
+
+    return {
+      status: upstreamRes.status >= 400 ? upstreamRes.status : 502,
+      body: {
+        success: false,
+        code: data?.code || 'UPSTREAM_DELETE_FAILED',
+        error:
+          data?.error ||
+          (upstreamRes.status === 401 || upstreamRes.status === 403
+            ? 'Hostinger rejected the Production Delete Gateway authorization. Ensure updated api/admin/_gateway_auth.php and api/products.php are deployed on Hostinger.'
+            : `Hostinger Production product deletion failed or did not return read-back verification (HTTP ${upstreamRes.status}).`),
+        upstreamStatus: upstreamRes.status
+      }
+    };
+  }
+
+  // Mandatory fresh independent Production read-back verification: product MUST now return 404 notFound
+  const readBack = await fetchProductionProductById(cleanId);
+  if (readBack.ok && readBack.product) {
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'DELETE_READBACK_STILL_EXISTS',
+        error: `Hostinger returned delete success, but fresh production read-back still found Product "${cleanId}". Deletion not confirmed.`
+      }
+    };
+  }
+  if (readBack.notFound !== true) {
+    return {
+      status: 502,
+      body: {
+        success: false,
+        code: 'DELETE_READBACK_UNVERIFIED',
+        error: `Could not confirm deletion of Product "${cleanId}" via fresh Hostinger read-back (${readBack.error || 'upstream check failed'}).`
+      }
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      deletedId: cleanId,
+      verifiedReadBack: true,
+      backupCreated: Boolean(data.backupCreated),
+      remainingCount: typeof data.remainingCount === 'number' ? data.remainingCount : null,
+      storageTarget: 'Hostinger Production',
+      error: null,
+      message: `Product "${cleanId}" permanently deleted and read-back verified on Hostinger Production.`
+    }
+  };
+}
+
+

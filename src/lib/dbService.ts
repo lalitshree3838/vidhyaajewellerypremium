@@ -351,6 +351,7 @@ export function __mergeProductMedia(incoming: Product, fallback?: Product | null
     images: mergedImgs,
     variations: mergedVars,
     videoUrl: rawVid || undefined,
+    isSold: incoming.isSold !== undefined ? Boolean(incoming.isSold) : fallback?.isSold,
     showInShoppingVideos:
       incoming.showInShoppingVideos !== undefined
         ? incoming.showInShoppingVideos
@@ -577,7 +578,8 @@ export function sanitizeProductForFirestore(product: Product): Product {
     ? Math.max(0, Math.round(product.stock))
     : 0;
 
-  const inStock = cleanStock > 0;
+  const isSold = product.isSold === true;
+  const inStock = !isSold && cleanStock > 0;
 
   const cleanImages = Array.isArray(product.images)
     ? product.images
@@ -627,6 +629,7 @@ export function sanitizeProductForFirestore(product: Product): Product {
     images: cleanImages,
     stock: cleanStock,
     inStock,
+    isSold,
     active: product.active !== false,
     status: (product as any).status || (product.active !== false ? 'published' : 'draft'),
     published: (product as any).published !== undefined ? Boolean((product as any).published) : (product.active !== false),
@@ -996,7 +999,8 @@ export async function fetchProducts(): Promise<Product[]> {
         discountPercent,
         images: cleanImgs,
         stock: typeof data.stock === 'number' ? data.stock : 0,
-        inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
+        inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
+        isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
         isFeatured: typeof data.isFeatured === 'boolean' ? data.isFeatured : true,
         isBestseller: Boolean(data.isBestseller),
         isNewArrival: typeof data.isNewArrival === 'boolean' ? data.isNewArrival : true,
@@ -1099,7 +1103,8 @@ export function subscribeToProducts(
             discountPercent,
             images: cleanImgs,
             stock: typeof data.stock === 'number' ? data.stock : 0,
-            inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
+            inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
+            isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
             isFeatured: typeof data.isFeatured === 'boolean' ? data.isFeatured : true,
             isBestseller: Boolean(data.isBestseller),
             isNewArrival: typeof data.isNewArrival === 'boolean' ? data.isNewArrival : true,
@@ -1209,7 +1214,8 @@ export async function fetchProductById(id: string): Promise<Product | null> {
         discountPercent,
         images: cleanImgs,
         stock: typeof data.stock === 'number' ? data.stock : 0,
-        inStock: typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock),
+        inStock: data.isSold === true ? false : (typeof data.stock === 'number' ? data.stock > 0 : Boolean(data.inStock)),
+        isSold: typeof data.isSold === 'boolean' ? data.isSold : undefined,
         isFeatured: data.isFeatured,
         isBestseller: data.isBestseller,
         isNewArrival: data.isNewArrival,
@@ -1525,57 +1531,154 @@ export async function saveProduct(product: Product, options?: SaveProductOptions
 }
 
 export async function deleteProduct(productId: string): Promise<void> {
-  let serverAuthError: string | null = null;
-  let serverDeleteOk = false;
+  const cleanId = String(productId || '').trim();
+  if (!cleanId) {
+    throw new Error('Product ID is required for deletion.');
+  }
 
-  // 1. Delete from server REST API first via HttpOnly admin cookie
-  try {
-    if (typeof fetch !== 'undefined') {
-      const resp = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: getAdminAuthHeaders()
-      }).catch(() => null);
-      if (resp) {
-        if (resp.status === 401 || resp.status === 403) {
-          const data = await resp.json().catch(() => null);
-          serverAuthError = data?.error || 'Administrator session expired or unauthorized. Please sign in again.';
-        } else if (resp.ok) {
-          serverDeleteOk = true;
-        }
+  const isPreviewHost = isPreviewHostRuntime();
+  const deleteEndpoint = isPreviewHost
+    ? `/api/production/products/${encodeURIComponent(cleanId)}`
+    : `/api/products/${encodeURIComponent(cleanId)}`;
+
+  const parseDeleteResponse = async (resp: Response) => {
+    const rawText = (await resp.text()).trim();
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    const isHtml =
+      contentType.includes('text/html') ||
+      rawText.startsWith('<!') ||
+      rawText.startsWith('<html') ||
+      rawText.startsWith('<HTML') ||
+      rawText.startsWith('<');
+    let data: any = null;
+    if (!isHtml && rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
       }
     }
-  } catch (serverErr) {
-    console.warn('[Server] Notice deleting product from server endpoint:', serverErr);
+    const effectiveStatus =
+      typeof data?.httpStatus === 'number' && data.httpStatus >= 100
+        ? data.httpStatus
+        : resp.status;
+    return { resp, rawText, isHtml, data, effectiveStatus };
+  };
+
+  if (typeof fetch === 'undefined') {
+    throw new Error('Cannot delete product: Fetch API is unavailable.');
+  }
+
+  // 1. Delete authoritatively from Hostinger Production (via Production Delete Gateway in Preview)
+  let serverAuthError: string | null = null;
+  let serverError: string | null = null;
+  let serverDeleteOk = false;
+
+  try {
+    const initialAuth = await resolveAdminAuthHeaders(
+      { Accept: 'application/json' },
+      { forceRefresh: false }
+    );
+    const firstResp = await fetch(deleteEndpoint, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: initialAuth.headers
+    });
+    let parsedAttempt = await parseDeleteResponse(firstResp);
+
+    // Single safe retry ONLY when Preview middleware explicitly rejected local auth BEFORE forwarding to Hostinger
+    const isPreviewMiddlewareAuthReject =
+      isPreviewHost &&
+      !parsedAttempt.isHtml &&
+      parsedAttempt.resp.status === 401 &&
+      parsedAttempt.resp.headers.get('x-vidhyaa-gateway-status') === '401' &&
+      parsedAttempt.data?.code === 'ADMIN_UNAUTHORIZED' &&
+      parsedAttempt.data?.upstreamStatus === undefined;
+
+    if (isPreviewMiddlewareAuthReject) {
+      clearAdminMemoryToken();
+      const refreshedAuth = await resolveAdminAuthHeaders(
+        { Accept: 'application/json' },
+        { forceRefresh: true }
+      );
+      if (!refreshedAuth.authenticated) {
+        serverAuthError =
+          'Administrator session expired or not signed in. Please sign in to the Admin Panel again before deleting.';
+      } else {
+        const retryResp = await fetch(deleteEndpoint, {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: refreshedAuth.headers
+        });
+        parsedAttempt = await parseDeleteResponse(retryResp);
+      }
+    }
+
+    if (!serverAuthError) {
+      const { resp, isHtml, data, effectiveStatus } = parsedAttempt;
+      if (isHtml) {
+        serverError = `Production Delete Gateway returned HTML instead of JSON (HTTP ${resp.status}). Ensure the Preview dev server is running and Hostinger gateway files are deployed.`;
+      } else if (effectiveStatus === 401 || effectiveStatus === 403) {
+        serverAuthError =
+          data?.error || 'Administrator session expired or unauthorized for product deletion. Please sign in again.';
+      } else if (effectiveStatus === 503 || data?.code === 'GATEWAY_NOT_CONFIGURED') {
+        serverError =
+          data?.error ||
+          'Hostinger Production Delete Gateway is not configured on this Preview server. Set VIDHYAA_PROD_UPLOAD_SECRET in AI Studio Secrets and Hostinger outside public_html.';
+      } else if (resp.status === 200 && data?.success === true) {
+        if (isPreviewHost) {
+          if (data?.verifiedReadBack !== true) {
+            serverError = 'Hostinger Production deletion did not return verifiedReadBack=true.';
+          } else if (data?.deletedId !== cleanId) {
+            serverError = `Hostinger Production deletion returned mismatched Product ID (expected "${cleanId}", received "${data?.deletedId || '(missing)'}").`;
+          } else {
+            serverDeleteOk = true;
+          }
+        } else {
+          if (data?.verifiedReadBack === false) {
+            serverError = data?.error || 'Server deletion failed post-write read-back verification.';
+          } else {
+            serverDeleteOk = true;
+          }
+        }
+      } else {
+        serverError =
+          data?.error ||
+          `Server rejected product deletion (HTTP ${effectiveStatus}). No product data was removed.`;
+      }
+    }
+  } catch (netErr: any) {
+    serverError = `Unable to reach product delete endpoint: ${netErr?.message || 'network error'}`;
   }
 
   if (serverAuthError) {
     throw new Error(serverAuthError);
   }
-
-  // 2. Delete from Firestore document
-  let firestoreDeleteOk = false;
-  try {
-    await deleteDoc(doc(db, PRODUCTS_COL, productId));
-    firestoreDeleteOk = true;
-    console.log(`[Firestore] Product "${productId}" deleted successfully.`);
-  } catch (error) {
-    console.warn('[Firestore] Notice deleting product from Firestore:', error);
+  if (!serverDeleteOk) {
+    throw new Error(serverError || 'Failed to confirm product deletion on Hostinger Production.');
   }
 
-  if (!serverDeleteOk && !firestoreDeleteOk) {
-    throw new Error('Failed to confirm product deletion on server.');
-  }
-
-  // 3. Update local cache and persistent deletion list
-  markProductDeleted(productId);
-  const updated = getCachedProducts().filter((p) => p.id !== productId);
+  // 2. Sync local caches immediately to match the verified Hostinger Production catalog
+  markProductDeleted(cleanId);
+  const updated = getCachedProducts().filter((p) => p.id !== cleanId);
   __vidhyaaMemProducts = updated;
   saveCachedProducts(updated);
   await saveProductsToIdb(updated);
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('vidhyaa_products_updated', { detail: updated }));
+  }
+
+  // 3. Delete matching Firestore document and propagate any real Firestore error (never swallow silently)
+  try {
+    await deleteDoc(doc(db, PRODUCTS_COL, cleanId));
+    console.log(`[Firestore] Product "${cleanId}" deleted successfully.`);
+  } catch (fsErr: any) {
+    const fsCode = fsErr?.code ? ` (${fsErr.code})` : '';
+    const fsMsg = fsErr?.message || String(fsErr);
+    throw new Error(
+      `Product "${cleanId}" was deleted and read-back verified on Hostinger Production, but Firestore cleanup failed${fsCode}: ${fsMsg}`
+    );
   }
 }
 

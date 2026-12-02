@@ -11,6 +11,7 @@ import {
 import { Product, ProductVariation, Category } from '../types';
 import { ProductCard } from '../components/ProductCard';
 import { MetadataManager } from '../components/MetadataManager';
+import { isProductSold } from '../components/SoldBadge';
 import { isGenuineProduct, isGenuineImageUrl } from '../lib/sampleData';
 import { filterProductsByNavSlug, getNavHeadingInfo } from '../lib/navigationConfig';
 import { hasRenderableProductImage, useAvailableMediaInventory } from '../lib/storageService';
@@ -211,7 +212,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           );
           if (!hasFinish) return false;
         }
-        if (inStockOnly && !p.inStock) return false;
+        if (inStockOnly && isProductSold(p)) return false;
         if (minRating > 0 && p.rating < minRating) return false;
         if (p.price < priceRange[0] || p.price > priceRange[1]) return false;
         return true;

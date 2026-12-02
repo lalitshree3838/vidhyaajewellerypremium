@@ -1,0 +1,24 @@
+{
+  "package": "VIDHYAA_PRODUCTION_DELETE_GATEWAY_DEPLOY",
+  "createdAt": "2026-11-25T17:06:07.136Z",
+  "scope": "Additive Hostinger Production Delete Gateway (Option 1)",
+  "uploadOnlyTheseFiles": [
+    {
+      "path": "api/admin/_gateway_auth.php",
+      "hostingerTarget": "public_html/api/admin/_gateway_auth.php",
+      "bytes": 18086,
+      "sha256": "700840ecafa24c03705f85d642a51e864174ff9bb34179218ef6b7928542cad6"
+    },
+    {
+      "path": "api/products.php",
+      "hostingerTarget": "public_html/api/products.php",
+      "bytes": 18312,
+      "sha256": "c1625fbec59080b35826b88539fdd4b69892de9b2c5af1ae0c4496e7f1780254"
+    }
+  ],
+  "notes": [
+    "Upload ONLY api/admin/_gateway_auth.php and api/products.php into Hostinger public_html/.",
+    "Do NOT overwrite public_html/data/products.json, public_html/products/, public_html/videos/, or any customer/order files.",
+    "No environment variable changes required — reuses existing VIDHYAA_PROD_UPLOAD_SECRET outside public_html."
+  ]
+}

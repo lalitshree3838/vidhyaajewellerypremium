@@ -32,6 +32,7 @@ import {
   VideoInventoryState
 } from '../lib/videoFallback';
 import { SeamlessLoopVideo, SeamlessLoopVideoHandle } from './SeamlessLoopVideo';
+import { SoldBadge, isProductSold } from './SoldBadge';
 import {
   JEWELLERY_PLACEHOLDER_IMAGE,
   getProductPrimaryImage,
@@ -854,12 +855,16 @@ const ReelCardVideo: React.FC<ReelCardVideoProps> = ({
   );
 };
 
+const AUTO_ADVANCE_INTERVAL_MS = 3000;
+const INTERACTION_RESUME_DELAY_MS = 3500;
+
 export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
   products,
   onSelectProduct
 }) => {
   const { addToCart, openCart } = useCart();
   const mediaInventory = useAvailableMediaInventory();
+  const sectionRef = useRef<HTMLElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [inventory, setInventory] = useState<VideoInventoryState>({
     checked: false,
@@ -975,6 +980,103 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
   const [addedReelId, setAddedReelId] = useState<string | null>(null);
   const modalVideoRef = useRef<SeamlessLoopVideoHandle | null>(null);
 
+  // Automatic infinite carousel controls & safety states
+  const [isAutoPlayPaused, setIsAutoPlayPaused] = useState<boolean>(false);
+  const [isTrackHovered, setIsTrackHovered] = useState<boolean>(false);
+  const [isControlsHovered, setIsControlsHovered] = useState<boolean>(false);
+  const [isFocusWithin, setIsFocusWithin] = useState<boolean>(false);
+  const [isManualCooldown, setIsManualCooldown] = useState<boolean>(false);
+  const [isSectionVisible, setIsSectionVisible] = useState<boolean>(true);
+  const [autoCycleNonce, setAutoCycleNonce] = useState<number>(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const [isPageHidden, setIsPageHidden] = useState<boolean>(() => {
+    if (typeof document === 'undefined') return false;
+    return document.visibilityState === 'hidden';
+  });
+
+  const autoTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const interactionResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const programmaticScrollUntilRef = useRef<number>(0);
+
+  const clearInteractionResumeTimer = useCallback(() => {
+    if (interactionResumeTimerRef.current !== null) {
+      clearTimeout(interactionResumeTimerRef.current);
+      interactionResumeTimerRef.current = null;
+    }
+  }, []);
+
+  const triggerInteractionCooldown = useCallback(() => {
+    setIsManualCooldown(true);
+    clearInteractionResumeTimer();
+    interactionResumeTimerRef.current = setTimeout(() => {
+      interactionResumeTimerRef.current = null;
+      setIsManualCooldown(false);
+    }, INTERACTION_RESUME_DELAY_MS);
+  }, [clearInteractionResumeTimer]);
+
+  const pauseForActiveTouch = useCallback(() => {
+    setIsManualCooldown(true);
+    clearInteractionResumeTimer();
+  }, [clearInteractionResumeTimer]);
+
+  useEffect(() => {
+    return () => {
+      if (autoTimerRef.current !== null) {
+        clearInterval(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+      clearInteractionResumeTimer();
+    };
+  }, [clearInteractionResumeTimer]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleMotionChange = (evt?: MediaQueryListEvent) => {
+      setPrefersReducedMotion(evt ? evt.matches : mediaQuery.matches);
+    };
+    handleMotionChange();
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleMotionChange);
+      return () => mediaQuery.removeEventListener('change', handleMotionChange);
+    }
+    mediaQuery.addListener(handleMotionChange);
+    return () => mediaQuery.removeListener(handleMotionChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleVisibilityChange = () => {
+      setIsPageHidden(document.visibilityState === 'hidden');
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, []);
+
+  const hasCarouselMounted = inventory.checked && videoReels.length > 0;
+
+  useEffect(() => {
+    if (!hasCarouselMounted) return;
+    const sectionEl = sectionRef.current;
+    if (!sectionEl || typeof IntersectionObserver === 'undefined') {
+      setIsSectionVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setIsSectionVisible(entry.isIntersecting && entry.intersectionRatio > 0);
+        }
+      },
+      { root: null, threshold: [0, 0.05] }
+    );
+    observer.observe(sectionEl);
+    return () => observer.disconnect();
+  }, [hasCarouselMounted]);
+
   useEffect(() => {
     if (videoReels.length > 0 && activeSlide >= videoReels.length) {
       setActiveSlide(0);
@@ -1002,6 +1104,7 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
 
   const handleAddToCart = (reel: VideoReelItem) => {
     const prod = findMatchingProduct(reel);
+    if (isProductSold(prod)) return;
     const variation: ProductVariation = prod.variations?.[0] || {
       id: `${prod.id}-var-1`,
       name: 'Standard Finish',
@@ -1021,32 +1124,258 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
     openCart();
   };
 
-  const scrollToSlide = (idx: number) => {
-    if (videoReels.length === 0) return;
-    const clamped = (idx + videoReels.length) % videoReels.length;
-    setActiveSlide(clamped);
-    const track = trackRef.current;
-    if (track && track.children && track.children[clamped]) {
-      (track.children[clamped] as HTMLElement).scrollIntoView({
-        behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest'
-      });
-    }
-  };
+  const scrollTrackHorizontal = useCallback(
+    (track: HTMLDivElement, targetLeft: number) => {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      const clampedLeft = Math.max(0, Math.min(maxScroll, Math.round(targetLeft)));
+      programmaticScrollUntilRef.current = Date.now() + 900;
+      const behavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
+      try {
+        track.scrollTo({ left: clampedLeft, behavior });
+      } catch {
+        track.scrollLeft = clampedLeft;
+      }
+    },
+    [prefersReducedMotion]
+  );
 
-  const scrollDir = (dir: 'left' | 'right') => {
-    if (videoReels.length === 0) return;
-    const nextIdx =
-      dir === 'left'
-        ? (activeSlide - 1 + videoReels.length) % videoReels.length
-        : (activeSlide + 1) % videoReels.length;
-    scrollToSlide(nextIdx);
-  };
+  const getSnapLeftForIndex = useCallback((track: HTMLDivElement, idx: number): number => {
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    if (maxScroll <= 1) return 0;
+    const children = track.children;
+    if (!children || children.length === 0) return 0;
+    const safeIdx = Math.max(0, Math.min(children.length - 1, idx));
+    if (safeIdx === 0) return 0;
+    if (safeIdx === children.length - 1) return maxScroll;
+    const child = children[safeIdx] as HTMLElement;
+    const centered = child.offsetLeft + child.offsetWidth / 2 - track.clientWidth / 2;
+    return Math.max(0, Math.min(maxScroll, Math.round(centered)));
+  }, []);
+
+  const scrollToSlide = useCallback(
+    (idx: number, isManualAction = false) => {
+      if (videoReels.length === 0) return;
+      const clamped = (idx + videoReels.length) % videoReels.length;
+      setActiveSlide(clamped);
+      const track = trackRef.current;
+      if (track && track.children && track.children[clamped]) {
+        const targetLeft = getSnapLeftForIndex(track, clamped);
+        scrollTrackHorizontal(track, targetLeft);
+      }
+      if (isManualAction) {
+        triggerInteractionCooldown();
+        setAutoCycleNonce((n) => n + 1);
+      }
+    },
+    [videoReels.length, getSnapLeftForIndex, scrollTrackHorizontal, triggerInteractionCooldown]
+  );
+
+  const scrollDir = useCallback(
+    (dir: 'left' | 'right') => {
+      if (videoReels.length === 0) return;
+      const track = trackRef.current;
+      if (!track || track.children.length === 0) {
+        const fallbackIdx =
+          dir === 'left'
+            ? (activeSlide - 1 + videoReels.length) % videoReels.length
+            : (activeSlide + 1) % videoReels.length;
+        scrollToSlide(fallbackIdx, true);
+        return;
+      }
+
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      if (maxScroll <= 12) {
+        const nextIdx =
+          dir === 'left'
+            ? (activeSlide - 1 + videoReels.length) % videoReels.length
+            : (activeSlide + 1) % videoReels.length;
+        setActiveSlide(nextIdx);
+        triggerInteractionCooldown();
+        setAutoCycleNonce((n) => n + 1);
+        return;
+      }
+
+      const currentLeft = track.scrollLeft;
+      const count = track.children.length;
+
+      if (dir === 'right') {
+        if (currentLeft >= maxScroll - 16) {
+          scrollTrackHorizontal(track, 0);
+          setActiveSlide(0);
+        } else {
+          let nextSnapLeft: number | null = null;
+          let nextIdx = count - 1;
+          for (let i = 0; i < count; i++) {
+            const snapPos = getSnapLeftForIndex(track, i);
+            if (snapPos > currentLeft + 16) {
+              nextSnapLeft = snapPos;
+              nextIdx = i;
+              break;
+            }
+          }
+          scrollTrackHorizontal(track, nextSnapLeft !== null ? nextSnapLeft : maxScroll);
+          setActiveSlide(nextIdx);
+        }
+      } else {
+        if (currentLeft <= 16) {
+          scrollTrackHorizontal(track, maxScroll);
+          setActiveSlide(count - 1);
+        } else {
+          let prevSnapLeft: number | null = null;
+          let prevIdx = 0;
+          for (let i = count - 1; i >= 0; i--) {
+            const snapPos = getSnapLeftForIndex(track, i);
+            if (snapPos < currentLeft - 16) {
+              prevSnapLeft = snapPos;
+              prevIdx = i;
+              break;
+            }
+          }
+          scrollTrackHorizontal(track, prevSnapLeft !== null ? prevSnapLeft : 0);
+          setActiveSlide(prevIdx);
+        }
+      }
+
+      triggerInteractionCooldown();
+      setAutoCycleNonce((n) => n + 1);
+    },
+    [
+      videoReels.length,
+      activeSlide,
+      scrollToSlide,
+      scrollTrackHorizontal,
+      getSnapLeftForIndex,
+      triggerInteractionCooldown
+    ]
+  );
+
+  const advanceToNextGroup = useCallback(() => {
+    const track = trackRef.current;
+    if (!track || videoReels.length <= 1) return;
+
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    if (maxScroll <= 12) {
+      setActiveSlide((prev) => (prev + 1) % videoReels.length);
+      return;
+    }
+
+    const currentLeft = track.scrollLeft;
+
+    // After reaching the last visible group, seamlessly return to the first group
+    if (currentLeft >= maxScroll - 16) {
+      scrollTrackHorizontal(track, 0);
+      setActiveSlide(0);
+      return;
+    }
+
+    const children = track.children;
+    const firstChild = children[0] as HTMLElement | undefined;
+    const secondChild = children[1] as HTMLElement | undefined;
+    const cardStride =
+      firstChild && secondChild
+        ? Math.max(1, secondChild.offsetLeft - firstChild.offsetLeft)
+        : firstChild
+          ? Math.max(1, firstChild.offsetWidth)
+          : Math.max(1, track.clientWidth);
+
+    const visibleGroupSize = Math.max(1, Math.floor((track.clientWidth + 24) / cardStride));
+    const desiredLeft = Math.min(maxScroll, currentLeft + visibleGroupSize * cardStride);
+
+    if (desiredLeft >= maxScroll - 16) {
+      scrollTrackHorizontal(track, maxScroll);
+      return;
+    }
+
+    let targetLeft = desiredLeft;
+    let bestDist = Infinity;
+    for (let i = 0; i < children.length; i++) {
+      const snapPos = getSnapLeftForIndex(track, i);
+      if (snapPos <= currentLeft + 16) continue;
+      const dist = Math.abs(snapPos - desiredLeft);
+      if (dist < bestDist) {
+        bestDist = dist;
+        targetLeft = snapPos;
+      }
+    }
+
+    scrollTrackHorizontal(track, Math.min(maxScroll, targetLeft));
+  }, [videoReels.length, getSnapLeftForIndex, scrollTrackHorizontal]);
+
+  const shouldAutoAdvance =
+    videoReels.length > 1 &&
+    !isAutoPlayPaused &&
+    !prefersReducedMotion &&
+    !isTrackHovered &&
+    !isControlsHovered &&
+    !isFocusWithin &&
+    !isManualCooldown &&
+    modalIdx === null &&
+    unmutedReelId === null &&
+    !isPageHidden &&
+    isSectionVisible;
+
+  useEffect(() => {
+    if (autoTimerRef.current !== null) {
+      clearInterval(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+    if (!shouldAutoAdvance) return;
+
+    autoTimerRef.current = setInterval(() => {
+      advanceToNextGroup();
+    }, AUTO_ADVANCE_INTERVAL_MS);
+
+    return () => {
+      if (autoTimerRef.current !== null) {
+        clearInterval(autoTimerRef.current);
+        autoTimerRef.current = null;
+      }
+    };
+  }, [shouldAutoAdvance, autoCycleNonce, advanceToNextGroup]);
+
+  const toggleAutoPlay = useCallback(() => {
+    if (prefersReducedMotion) return;
+    setIsAutoPlayPaused((prev) => {
+      const nextPaused = !prev;
+      if (!nextPaused) {
+        clearInteractionResumeTimer();
+        setIsManualCooldown(false);
+        setIsFocusWithin(false);
+        setAutoCycleNonce((n) => n + 1);
+      }
+      return nextPaused;
+    });
+  }, [prefersReducedMotion, clearInteractionResumeTimer]);
+
+  const handleFocusCapture = useCallback((evt: React.FocusEvent<HTMLElement>) => {
+    const target = evt.target as HTMLElement | null;
+    if (!target) return;
+    try {
+      if (target.matches(':focus-visible')) {
+        setIsFocusWithin(true);
+      }
+    } catch {
+      // Fallback for older browsers without :focus-visible selector support
+      setIsFocusWithin(true);
+    }
+  }, []);
+
+  const handleFocusBlurCapture = useCallback((evt: React.FocusEvent<HTMLElement>) => {
+    const nextTarget = evt.relatedTarget as Node | null;
+    if (!nextTarget || !evt.currentTarget.contains(nextTarget)) {
+      setIsFocusWithin(false);
+    }
+  }, []);
 
   const onTrackScroll = useCallback(() => {
     const el = trackRef.current;
     if (!el || !el.children || el.children.length === 0) return;
+
+    // Detect manual track scrolling (e.g., scrollbar drag or trackpad swipe) without tripping on our own auto-scroll
+    if (Date.now() > programmaticScrollUntilRef.current) {
+      triggerInteractionCooldown();
+    }
+
     const trackRect = el.getBoundingClientRect();
     const trackCenter = trackRect.left + trackRect.width / 2;
     let closestIdx = 0;
@@ -1060,8 +1389,8 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
         closestIdx = k;
       }
     }
-    if (closestIdx !== activeSlide) setActiveSlide(closestIdx);
-  }, [activeSlide]);
+    setActiveSlide((prev) => (prev === closestIdx ? prev : closestIdx));
+  }, [triggerInteractionCooldown]);
 
   useEffect(() => {
     const onKey = (evt: KeyboardEvent) => {
@@ -1115,6 +1444,7 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
 
   return (
     <section
+      ref={sectionRef}
       id="shopping-video"
       className="relative overflow-hidden py-16 sm:py-20 bg-[#FAF7F2] border-y border-[#E8DCCF]"
     >
@@ -1143,7 +1473,57 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
             </p>
           </div>
 
-          <div className="hidden sm:flex items-center justify-center gap-2.5">
+          <div
+            className="flex items-center justify-center md:justify-end gap-2.5"
+            onPointerEnter={(evt) => {
+              if (evt.pointerType === 'mouse') setIsControlsHovered(true);
+            }}
+            onPointerLeave={(evt) => {
+              if (evt.pointerType === 'mouse') setIsControlsHovered(false);
+            }}
+            onFocusCapture={handleFocusCapture}
+            onBlurCapture={handleFocusBlurCapture}
+          >
+            {videoReels.length > 1 && (
+              <button
+                type="button"
+                onClick={toggleAutoPlay}
+                disabled={prefersReducedMotion}
+                aria-pressed={isAutoPlayPaused || prefersReducedMotion}
+                aria-label={
+                  prefersReducedMotion
+                    ? 'Automatic carousel scrolling disabled due to reduced motion preference'
+                    : isAutoPlayPaused
+                      ? 'Play automatic video carousel scrolling'
+                      : 'Pause automatic video carousel scrolling'
+                }
+                title={
+                  prefersReducedMotion
+                    ? 'Auto-scroll disabled (Reduced Motion)'
+                    : isAutoPlayPaused
+                      ? 'Resume automatic scrolling'
+                      : 'Pause automatic scrolling'
+                }
+                className={`h-11 px-3.5 rounded-full bg-white text-[#3B1E22] border border-[#E8DCCF] shadow-sm flex items-center justify-center gap-1.5 text-xs font-semibold tracking-wide transition-all ${
+                  prefersReducedMotion
+                    ? 'opacity-55 cursor-not-allowed'
+                    : 'hover:bg-[#F4EBE1] hover:border-[#D4AF37] hover:shadow-md cursor-pointer'
+                }`}
+              >
+                {isAutoPlayPaused || prefersReducedMotion ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 fill-[#802336] text-[#802336]" />
+                    <span>Play</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3.5 h-3.5 text-[#802336]" />
+                    <span>Pause</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => scrollDir('left')}
@@ -1170,6 +1550,28 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
         <div
           ref={trackRef}
           onScroll={onTrackScroll}
+          onPointerEnter={(evt) => {
+            if (evt.pointerType === 'mouse') setIsTrackHovered(true);
+          }}
+          onPointerLeave={(evt) => {
+            if (evt.pointerType === 'mouse') setIsTrackHovered(false);
+          }}
+          onFocusCapture={handleFocusCapture}
+          onBlurCapture={handleFocusBlurCapture}
+          onTouchStart={pauseForActiveTouch}
+          onTouchEnd={triggerInteractionCooldown}
+          onTouchCancel={triggerInteractionCooldown}
+          onPointerDown={(evt) => {
+            if (evt.pointerType !== 'mouse') {
+              pauseForActiveTouch();
+            }
+          }}
+          onPointerUp={(evt) => {
+            if (evt.pointerType !== 'mouse') {
+              triggerInteractionCooldown();
+            }
+          }}
+          onWheel={triggerInteractionCooldown}
           className="flex gap-5 sm:gap-6 overflow-x-auto pb-4 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth -mx-4 px-4 sm:mx-0 sm:px-0"
         >
           {videoReels.map((reel, idx) => {
@@ -1235,6 +1637,7 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                       <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
                       <span>{displayDuration}</span>
                     </span>
+                    {isProductSold(reel.rawProduct) && <SoldBadge variant="plaque" size="sm" />}
                   </div>
 
                   <button
@@ -1321,12 +1724,22 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
         </div>
 
         {videoReels.length > 1 && (
-          <div className="flex items-center justify-center gap-2 pt-2">
+          <div
+            className="flex items-center justify-center gap-2 pt-2"
+            onPointerEnter={(evt) => {
+              if (evt.pointerType === 'mouse') setIsControlsHovered(true);
+            }}
+            onPointerLeave={(evt) => {
+              if (evt.pointerType === 'mouse') setIsControlsHovered(false);
+            }}
+            onFocusCapture={handleFocusCapture}
+            onBlurCapture={handleFocusBlurCapture}
+          >
             {videoReels.map((reel, dotIdx) => (
               <button
                 key={`dot-${reel.id}`}
                 type="button"
-                onClick={() => scrollToSlide(dotIdx)}
+                onClick={() => scrollToSlide(dotIdx, true)}
                 className={`transition-all duration-300 cursor-pointer rounded-full ${
                   dotIdx === activeSlide ? 'w-7 h-2 bg-[#802336]' : 'w-2 h-2 bg-[#E8DCCF] hover:bg-[#DFB982]'
                 }`}
@@ -1524,84 +1937,108 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
               </button>
             </div>
 
-            <div className="md:w-2/5 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-white overflow-y-auto">
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
-                  <span className="bg-[#DFB982]/20 text-[#802336] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                    {activeModalReel.category}
-                  </span>
-                  <div className="flex items-center gap-1 text-[#B8860B] text-xs font-semibold">
-                    <Star className="w-3.5 h-3.5 fill-[#D4AF37] text-[#D4AF37]" />
-                    <span>4.9 / 5.0 Rating</span>
+            {(() => {
+              const modalProd = findMatchingProduct(activeModalReel);
+              const isModalSold = isProductSold(modalProd);
+              return (
+                <div className="md:w-2/5 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-white overflow-y-auto">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="bg-[#DFB982]/20 text-[#802336] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                        {activeModalReel.category}
+                      </span>
+                      {isModalSold && <SoldBadge variant="plaque" size="sm" />}
+                      <div className="flex items-center gap-1 text-[#B8860B] text-xs font-semibold">
+                        <Star className="w-3.5 h-3.5 fill-[#D4AF37] text-[#D4AF37]" />
+                        <span>4.9 / 5.0 Rating</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#241C1A]">
+                        {activeModalReel.title}
+                      </h3>
+                      <p className="text-xs text-[#5C4D4A] mt-1.5 leading-relaxed">
+                        {activeModalReel.features}
+                      </p>
+                    </div>
+
+                    <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-[#E8DCCF] space-y-1">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-2xl font-serif font-bold text-[#802336]">
+                          {formatPrice(activeModalReel.price)}
+                        </span>
+                        {activeModalReel.mrp > activeModalReel.price && (
+                          <>
+                            <span className="text-sm text-gray-400 line-through">
+                              {formatPrice(activeModalReel.mrp)}
+                            </span>
+                            <span className="text-xs bg-[#D4AF37] text-[#3B1E22] font-bold px-2 py-0.5 rounded shadow-xs uppercase tracking-wider">
+                              {calculateDiscountPercent(activeModalReel.mrp, activeModalReel.price)}% OFF
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {isModalSold ? (
+                        <span className="text-[11px] text-[#5C4D4A] font-semibold block">
+                          Sold Out • Currently Unavailable for Purchase
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-emerald-700 font-medium block">
+                          ✓ In Stock • Insured Express Dispatch from Atelier
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-xs text-gray-600 space-y-1 pt-1">
+                      <p>• Handcrafted in Roorkee, District Haridwar atelier with certified purity</p>
+                      <p>• Packed in signature velvet presentation jewellery box</p>
+                      <p>• 7-Day easy returns & instant UPI payment support</p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 pt-4 border-t border-[#E8DCCF]">
+                    <button
+                      type="button"
+                      onClick={() => handleShopNow(activeModalReel)}
+                      className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2"
+                    >
+                      <span>{isModalSold ? 'VIEW DETAILS' : 'SHOP NOW'}</span>
+                      <ArrowRight className="w-4 h-4 text-white" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isModalSold}
+                      aria-disabled={isModalSold}
+                      onClick={() => handleAddToCart(activeModalReel)}
+                      className={`w-full py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors flex items-center justify-center gap-2 ${
+                        isModalSold
+                          ? 'bg-[#F3EFEA] text-[#8E8178] border border-[#DFD5C9] cursor-not-allowed shadow-none'
+                          : 'btn-teak-green cursor-pointer'
+                      }`}
+                    >
+                      {isModalSold ? (
+                        <>
+                          <ShoppingBag className="w-4 h-4 text-[#A5988E]" />
+                          <span>SOLD — UNAVAILABLE</span>
+                        </>
+                      ) : addedReelId === activeModalReel.id ? (
+                        <>
+                          <Check className="w-4 h-4 text-white" />
+                          <span>ADDED TO BAG!</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingBag className="w-4 h-4 text-white" />
+                          <span>ADD TO SHOPPING BAG</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
-
-                <div>
-                  <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#241C1A]">
-                    {activeModalReel.title}
-                  </h3>
-                  <p className="text-xs text-[#5C4D4A] mt-1.5 leading-relaxed">
-                    {activeModalReel.features}
-                  </p>
-                </div>
-
-                <div className="p-3.5 bg-[#FAF7F2] rounded-2xl border border-[#E8DCCF] space-y-1">
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span className="text-2xl font-serif font-bold text-[#802336]">
-                      {formatPrice(activeModalReel.price)}
-                    </span>
-                    {activeModalReel.mrp > activeModalReel.price && (
-                      <>
-                        <span className="text-sm text-gray-400 line-through">
-                          {formatPrice(activeModalReel.mrp)}
-                        </span>
-                        <span className="text-xs bg-[#D4AF37] text-[#3B1E22] font-bold px-2 py-0.5 rounded shadow-xs uppercase tracking-wider">
-                          {calculateDiscountPercent(activeModalReel.mrp, activeModalReel.price)}% OFF
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <span className="text-[11px] text-emerald-700 font-medium block">
-                    ✓ In Stock • Insured Express Dispatch from Atelier
-                  </span>
-                </div>
-
-                <div className="text-xs text-gray-600 space-y-1 pt-1">
-                  <p>• Handcrafted in Roorkee, District Haridwar atelier with certified purity</p>
-                  <p>• Packed in signature velvet presentation jewellery box</p>
-                  <p>• 7-Day easy returns & instant UPI payment support</p>
-                </div>
-              </div>
-
-              <div className="space-y-2.5 pt-4 border-t border-[#E8DCCF]">
-                <button
-                  type="button"
-                  onClick={() => handleShopNow(activeModalReel)}
-                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2"
-                >
-                  <span>SHOP NOW</span>
-                  <ArrowRight className="w-4 h-4 text-white" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleAddToCart(activeModalReel)}
-                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors cursor-pointer flex items-center justify-center gap-2"
-                >
-                  {addedReelId === activeModalReel.id ? (
-                    <>
-                      <Check className="w-4 h-4 text-white" />
-                      <span>ADDED TO BAG!</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingBag className="w-4 h-4 text-white" />
-                      <span>ADD TO SHOPPING BAG</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ define('VDH_GATEWAY_HEADER', 'X-Vidhyaa-Gateway-Auth');
 define('VDH_GATEWAY_MAX_TTL_SECONDS', 60);
 define('VDH_GATEWAY_CLOCK_SKEW_SECONDS', 15);
 define('VDH_GATEWAY_NONCE_GC_TTL_SECONDS', 180);
-define('VDH_GATEWAY_ALLOWED_SCOPES', ['media:upload', 'video:upload', 'products:write']);
+define('VDH_GATEWAY_ALLOWED_SCOPES', ['media:upload', 'video:upload', 'products:write', 'products:delete']);
 
 /**
  * Parse a KEY=VALUE env file strictly outside public_html.
@@ -475,7 +475,7 @@ function vdhVerifyProductionGatewayRequest(
 }
 
 /**
- * Dual-path guard used ONLY on media/upload, videos/upload, and products POST/PUT:
+ * Dual-path guard used ONLY on media/upload, videos/upload, and products POST/PUT/DELETE:
  * - If `X-Vidhyaa-Gateway-Auth` header is present: strictly verifies gateway token (fail-closed, never falls through).
  * - Otherwise: delegates directly to existing untouched `vdhRequireAdmin()`.
  */
