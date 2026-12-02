@@ -38,6 +38,7 @@ import {
   useAvailableMediaInventory
 } from '../lib/storageService';
 import { isPreviewGatewayMode } from '../lib/productionMediaClient';
+import { SoldOutBadge, isProductSold } from './SoldOutBadge';
 
 interface VideoReelItem {
   id: string;
@@ -1103,6 +1104,7 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
 
   const handleAddToCart = (reel: VideoReelItem) => {
     const prod = findMatchingProduct(reel);
+    if (isProductSold(prod)) return;
     const variation: ProductVariation = prod.variations?.[0] || {
       id: `${prod.id}-var-1`,
       name: 'Standard Finish',
@@ -1620,7 +1622,7 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                 />
 
                 <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between z-20 pointer-events-none">
-                  <div className="flex items-center gap-1.5 pointer-events-none">
+                  <div className="flex items-center gap-1.5 flex-wrap pointer-events-none">
                     <span
                       className="bg-white/90 backdrop-blur-md text-[#802336] text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider shadow-xs border border-[#E8DCCF]"
                       style={{ backgroundColor: 'rgba(255,255,255,0.92)' }}
@@ -1635,6 +1637,10 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                       <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
                       <span>{displayDuration}</span>
                     </span>
+
+                    {isProductSold(reel.rawProduct) && (
+                      <SoldOutBadge variant="inline" size="sm" />
+                    )}
                   </div>
 
                   <button
@@ -1971,9 +1977,18 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                       </>
                     )}
                   </div>
-                  <span className="text-[11px] text-emerald-700 font-medium block">
-                    ✓ In Stock • Insured Express Dispatch from Atelier
-                  </span>
+                  {isProductSold(findMatchingProduct(activeModalReel)) ? (
+                    <div className="flex items-center gap-2 pt-0.5">
+                      <SoldOutBadge variant="inline" size="sm" />
+                      <span className="text-[11px] text-[#722F37] font-semibold">
+                        Currently Unavailable
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-emerald-700 font-medium block">
+                      ✓ In Stock • Insured Express Dispatch from Atelier
+                    </span>
+                  )}
                 </div>
 
                 <div className="text-xs text-gray-600 space-y-1 pt-1">
@@ -1989,16 +2004,20 @@ export const ShopByVideoSection: React.FC<ShopByVideoSectionProps> = ({
                   onClick={() => handleShopNow(activeModalReel)}
                   className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 cursor-pointer shadow-md hover:shadow-lg flex items-center justify-center gap-2"
                 >
-                  <span>SHOP NOW</span>
+                  <span>{isProductSold(findMatchingProduct(activeModalReel)) ? 'VIEW DESIGN' : 'SHOP NOW'}</span>
                   <ArrowRight className="w-4 h-4 text-white" />
                 </button>
 
                 <button
                   type="button"
+                  disabled={isProductSold(findMatchingProduct(activeModalReel))}
+                  aria-disabled={isProductSold(findMatchingProduct(activeModalReel))}
                   onClick={() => handleAddToCart(activeModalReel)}
-                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full btn-teak-green py-3.5 px-4 rounded-xl text-xs font-bold uppercase tracking-widest transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {addedReelId === activeModalReel.id ? (
+                  {isProductSold(findMatchingProduct(activeModalReel)) ? (
+                    <span>SOLD OUT</span>
+                  ) : addedReelId === activeModalReel.id ? (
                     <>
                       <Check className="w-4 h-4 text-white" />
                       <span>ADDED TO BAG!</span>

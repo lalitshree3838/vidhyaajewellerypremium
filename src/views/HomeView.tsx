@@ -25,6 +25,7 @@ import {
   useAvailableMediaInventory
 } from '../lib/storageService';
 import { formatPrice } from '../lib/priceUtils';
+import { isProductSold, getSoldTimestamp } from '../components/SoldOutBadge';
 
 const LotusOrnament: React.FC<{ className?: string }> = ({ className = "w-6 h-5 text-[#DFB982]" }) => (
   <svg className={className} viewBox="0 0 32 24" fill="currentColor">
@@ -113,6 +114,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
       return bHas - aHas;
     });
   }, [genuineProducts, activeTab, mediaInventory]);
+
+  const recentlySoldProducts = useMemo(() => {
+    return genuineProducts
+      .filter((p) => isProductSold(p))
+      .sort((a, b) => getSoldTimestamp(b) - getSoldTimestamp(a));
+  }, [genuineProducts]);
 
   const handleShopNow = () => {
     const el = document.getElementById('shop-products');
@@ -440,6 +447,48 @@ export const HomeView: React.FC<HomeViewProps> = ({
         products={products}
         onSelectProduct={onSelectProduct}
       />
+
+      {/* Recently Sold Collection Showcase */}
+      {recentlySoldProducts.length > 0 && (
+        <section
+          id="recently-sold-collection"
+          className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 pb-4 border-b border-[#E8DCCF]">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#802336]">
+                Atelier Archive • Patron Favourites
+              </span>
+              <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#241C1A] mt-1">
+                Recently Sold Collection
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-600 mt-1 max-w-xl">
+                Timeless handcrafted pieces recently claimed by our patrons. Displayed as part of our atelier gallery.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('shop', 'recently-sold')}
+              className="self-start md:self-auto inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#802336] hover:text-[#5E1221] border border-[#802336]/30 hover:border-[#802336] bg-[#FAF7F2] hover:bg-white px-4 py-2.5 rounded-xl transition-all cursor-pointer"
+            >
+              <span>View All Recently Sold ({recentlySoldProducts.length})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {recentlySoldProducts.slice(0, 8).map((prod: Product) => (
+              <ProductCard
+                key={prod.id}
+                product={prod}
+                onSelectProduct={onSelectProduct}
+                onOpenQuickView={onOpenQuickView}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 5. Featured Collections Banner Duo */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-2 gap-8">

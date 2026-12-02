@@ -346,11 +346,28 @@ export function __mergeProductMedia(incoming: Product, fallback?: Product | null
       ? ''
       : __normVidUrl(fbAny?.videoUrl || '');
 
+  const resolvedIsSold =
+    typeof incoming.isSold === 'boolean'
+      ? incoming.isSold
+      : typeof fallback?.isSold === 'boolean'
+        ? fallback.isSold
+        : false;
+  const resolvedSoldAt = resolvedIsSold
+    ? (typeof incoming.soldAt === 'string' && incoming.soldAt.trim()
+        ? incoming.soldAt.trim()
+        : typeof fallback?.soldAt === 'string' && fallback.soldAt.trim()
+          ? fallback.soldAt.trim()
+          : '')
+    : '';
+
   const out: Product = {
     ...incoming,
     images: mergedImgs,
     variations: mergedVars,
     videoUrl: rawVid || undefined,
+    isSold: resolvedIsSold,
+    soldAt: resolvedSoldAt,
+    inStock: !resolvedIsSold && (typeof incoming.stock === 'number' ? incoming.stock > 0 : incoming.inStock !== false),
     showInShoppingVideos:
       incoming.showInShoppingVideos !== undefined
         ? incoming.showInShoppingVideos
@@ -577,7 +594,13 @@ export function sanitizeProductForFirestore(product: Product): Product {
     ? Math.max(0, Math.round(product.stock))
     : 0;
 
-  const inStock = cleanStock > 0;
+  const isMarkedSold = product.isSold === true;
+  const inStock = !isMarkedSold && cleanStock > 0;
+  const cleanSoldAt = isMarkedSold
+    ? (typeof product.soldAt === 'string' && product.soldAt.trim()
+        ? product.soldAt.trim()
+        : new Date().toISOString())
+    : '';
 
   const cleanImages = Array.isArray(product.images)
     ? product.images
@@ -627,6 +650,8 @@ export function sanitizeProductForFirestore(product: Product): Product {
     images: cleanImages,
     stock: cleanStock,
     inStock,
+    isSold: isMarkedSold,
+    soldAt: cleanSoldAt,
     active: product.active !== false,
     status: (product as any).status || (product.active !== false ? 'published' : 'draft'),
     published: (product as any).published !== undefined ? Boolean((product as any).published) : (product.active !== false),

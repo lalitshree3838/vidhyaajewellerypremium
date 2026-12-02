@@ -75,6 +75,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { isGenuineImageUrl } from '../lib/sampleData';
 import { calculateDiscountPercent, formatPrice, validatePrices } from '../lib/priceUtils';
+import { isProductSold } from '../components/SoldOutBadge';
 import {
   JEWELLERY_PLACEHOLDER_IMAGE,
   getProductPrimaryImage,
@@ -312,7 +313,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Product Filter & Edit Modal State
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState('all');
-  const [productStockFilter, setProductStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock'>('all');
+  const [productStockFilter, setProductStockFilter] = useState<'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'sold'>('all');
+  const [togglingSoldId, setTogglingSoldId] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [isCreatingNewProduct, setIsCreatingNewProduct] = useState(false);
   const [confirmFirstProductionCreate, setConfirmFirstProductionCreate] = useState(false);
@@ -573,6 +575,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
       images: [],
       stock: 10,
       inStock: true,
+      isSold: false,
+      soldAt: '',
       active: true,
       isFeatured: true,
       isBestseller: false,
@@ -795,6 +799,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
       }));
 
       const isItemActive = editingProduct.active !== false;
+      const isMarkedSold = Boolean(editingProduct.isSold);
+      const effectiveStockQty = !isMarkedSold && stockQty <= 0 && existingCatalogRecord?.isSold ? 1 : stockQty;
+      const resolvedSoldAt = isMarkedSold
+        ? (typeof editingProduct.soldAt === 'string' && editingProduct.soldAt.trim()
+            ? editingProduct.soldAt.trim()
+            : typeof existingCatalogRecord?.soldAt === 'string' && existingCatalogRecord.soldAt.trim()
+              ? existingCatalogRecord.soldAt.trim()
+              : new Date().toISOString())
+        : '';
 
       const hadRemovedAllImages =
         productImages.length === 0 && Boolean((editingProduct as any)._imagesCleared);
@@ -814,8 +827,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '') || `prod-${Date.now()}`,
         discountPercent: discount,
-        stock: stockQty,
-        inStock: stockQty > 0,
+        stock: effectiveStockQty,
+        inStock: !isMarkedSold && effectiveStockQty > 0,
+        isSold: isMarkedSold,
+        soldAt: resolvedSoldAt,
         price: sellingPrice,
         mrp: originalMrp,
         variations: updatedVariations,
@@ -1094,17 +1109,71 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleAdjustStock = async (prod: Product, delta: number) => {
     try {
       const newStock = Math.max(0, prod.stock + delta);
+      const restoringFromSold = newStock > 0 && prod.isSold === true;
+      const nextIsSold = restoringFromSold ? false : Boolean(prod.isSold);
       const updated: Product = {
         ...prod,
         stock: newStock,
-        inStock: newStock > 0,
+        inStock: !nextIsSold && newStock > 0,
+        isSold: nextIsSold,
+        soldAt: nextIsSold ? (prod.soldAt || new Date().toISOString()) : '',
         updatedAt: new Date().toISOString()
       };
-      await saveProduct(updated, { operationIntent: 'update' });
+      const saved = await saveProduct(updated, { operationIntent: 'update' });
+      setLocalProducts((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
       await onRefreshData();
     } catch (err: any) {
       console.error('Failed to adjust stock:', err);
       setAdminNotice({ type: 'error', text: err?.message || 'Failed to update product stock.' });
+    }
+  };
+
+  // One-click Mark as Sold / Set Available toggle synced with Hostinger + Firestore + Live Website
+  const handleToggleProductSold = async (prod: Product) => {
+    if (togglingSoldId) return;
+    setTogglingSoldId(prod.id);
+    setAdminNotice(null);
+    try {
+      const currentlySold = isProductSold(prod);
+      const nextIsSold = !currentlySold;
+      const restoredStock = prod.stock > 0 ? prod.stock : 1;
+
+      const updatedVariations = Array.isArray(prod.variations)
+        ? prod.variations.map((v) => {
+            if (!nextIsSold && (typeof v.stock !== 'number' || v.stock <= 0)) {
+              return { ...v, stock: 1 };
+            }
+            return v;
+          })
+        : prod.variations;
+
+      const updated: Product = {
+        ...prod,
+        isSold: nextIsSold,
+        soldAt: nextIsSold ? new Date().toISOString() : '',
+        stock: nextIsSold ? prod.stock : restoredStock,
+        inStock: !nextIsSold,
+        variations: updatedVariations,
+        updatedAt: new Date().toISOString()
+      };
+
+      const saved = await saveProduct(updated, { operationIntent: 'update' });
+      setLocalProducts((prev) => prev.map((item) => (item.id === saved.id ? saved : item)));
+      await onRefreshData();
+      setAdminNotice({
+        type: 'success',
+        text: nextIsSold
+          ? `"${saved.name}" marked as SOLD OUT and added to the Recently Sold collection.`
+          : `"${saved.name}" restored to AVAILABLE for purchase on the live storefront.`
+      });
+    } catch (err: any) {
+      console.error('Failed to toggle product sold status:', err);
+      setAdminNotice({
+        type: 'error',
+        text: err?.message || 'Failed to update product Sold Out status.'
+      });
+    } finally {
+      setTogglingSoldId(null);
     }
   };
 
@@ -1622,9 +1691,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Filtered products
   const filteredProducts = localProducts.filter((p) => {
     if (productCategoryFilter !== 'all' && p.categoryId !== productCategoryFilter) return false;
-    if (productStockFilter === 'in_stock' && p.stock <= 0) return false;
-    if (productStockFilter === 'low_stock' && (p.stock <= 0 || p.stock > 5)) return false;
+    if (productStockFilter === 'in_stock' && (p.stock <= 0 || isProductSold(p))) return false;
+    if (productStockFilter === 'low_stock' && (p.stock <= 0 || p.stock > 5 || isProductSold(p))) return false;
     if (productStockFilter === 'out_of_stock' && p.stock > 0) return false;
+    if (productStockFilter === 'sold' && !isProductSold(p)) return false;
     if (!productSearch.trim()) return true;
     const q = productSearch.toLowerCase();
     return (
@@ -2268,6 +2338,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <option value="in_stock">In Stock (&gt;0)</option>
                   <option value="low_stock">Low Stock (≤5)</option>
                   <option value="out_of_stock">Out of Stock (0)</option>
+                  <option value="sold">
+                    Sold Out ({localProducts.filter((p) => isProductSold(p)).length})
+                  </option>
                 </select>
               </div>
             </div>
@@ -2299,23 +2372,30 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <tr key={prod.id} className="hover:bg-[#FAF7F2]/50 transition-colors">
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
-                              {hasRenderableProductImage(prod, mediaInventory) ? (
-                                <img
-                                  src={getProductPrimaryImage(prod, mediaInventory)}
-                                  alt=""
-                                  className="w-12 h-12 object-contain bg-white p-0.5 rounded-xl border border-[#E8DCCF] flex-shrink-0"
-                                  onError={(e) => {
-                                    const imgEl = e.currentTarget;
-                                    if (imgEl.dataset.fallbackApplied === '1' || imgEl.src.startsWith('data:image/svg+xml')) return;
-                                    imgEl.dataset.fallbackApplied = '1';
-                                    imgEl.src = JEWELLERY_PLACEHOLDER_IMAGE;
-                                  }}
-                                />
-                              ) : (
-                                <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E8DCCF] flex items-center justify-center flex-shrink-0 text-xs text-[#802336] font-bold">
-                                  VDH
-                                </div>
-                              )}
+                              <div className="relative flex-shrink-0">
+                                {hasRenderableProductImage(prod, mediaInventory) ? (
+                                  <img
+                                    src={getProductPrimaryImage(prod, mediaInventory)}
+                                    alt=""
+                                    className="w-12 h-12 object-contain bg-white p-0.5 rounded-xl border border-[#E8DCCF]"
+                                    onError={(e) => {
+                                      const imgEl = e.currentTarget;
+                                      if (imgEl.dataset.fallbackApplied === '1' || imgEl.src.startsWith('data:image/svg+xml')) return;
+                                      imgEl.dataset.fallbackApplied = '1';
+                                      imgEl.src = JEWELLERY_PLACEHOLDER_IMAGE;
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-xl bg-[#FAF7F2] border border-[#E8DCCF] flex items-center justify-center text-xs text-[#802336] font-bold">
+                                    VDH
+                                  </div>
+                                )}
+                                {isProductSold(prod) && (
+                                  <span className="absolute -top-1.5 -right-1.5 bg-[#6D1829] text-[#FCE28B] border border-[#E9C66B] text-[8px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shadow-sm leading-none">
+                                    SOLD
+                                  </span>
+                                )}
+                              </div>
                               <div>
                                 <h4 className="font-bold text-[#241C1A] text-xs max-w-xs truncate">
                                   {prod.name}
@@ -2403,16 +2483,41 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           </td>
 
                           <td className="py-3.5 px-4">
-                            <button
-                              onClick={() => handleToggleProductActive(prod)}
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
-                                prod.active
-                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                  : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
-                              }`}
-                            >
-                              {prod.active ? 'ACTIVE' : 'INACTIVE'}
-                            </button>
+                            <div className="flex flex-col items-start gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleProductActive(prod)}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                                  prod.active
+                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                    : 'bg-gray-200 text-gray-600 hover:bg-gray-300'
+                                }`}
+                              >
+                                {prod.active ? 'ACTIVE' : 'INACTIVE'}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={togglingSoldId === prod.id}
+                                onClick={() => handleToggleProductSold(prod)}
+                                className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+                                  isProductSold(prod)
+                                    ? 'bg-[#6D1829] text-[#FCE28B] border border-[#E9C66B] hover:bg-[#54101E] shadow-xs'
+                                    : 'bg-white text-[#722F37] border border-[#722F37]/40 hover:bg-[#722F37] hover:text-[#FCE28B]'
+                                }`}
+                                title={
+                                  isProductSold(prod)
+                                    ? 'Click to change status back to Available'
+                                    : 'Click to mark this product as Sold Out'
+                                }
+                              >
+                                {togglingSoldId === prod.id
+                                  ? 'Syncing...'
+                                  : isProductSold(prod)
+                                  ? 'SOLD OUT • Set Available'
+                                  : 'Mark as Sold'}
+                              </button>
+                            </div>
                           </td>
 
                           <td className="py-3.5 px-4 text-right">
@@ -3969,6 +4074,45 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     />
                     <span>New Arrival</span>
                   </label>
+                </div>
+
+                {/* Mark as Sold Out Control */}
+                <div className="pt-3 border-t border-[#E8DCCF] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(editingProduct.isSold)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setEditingProduct({
+                          ...editingProduct,
+                          isSold: checked,
+                          soldAt: checked
+                            ? (editingProduct.soldAt || new Date().toISOString())
+                            : '',
+                          inStock: !checked && (Number(editingProduct.stock) > 0)
+                        });
+                      }}
+                      className="mt-0.5 w-4 h-4 rounded text-[#722F37] focus:ring-[#722F37] cursor-pointer"
+                    />
+                    <div>
+                      <span className="font-bold text-[#722F37] text-xs uppercase tracking-wider block">
+                        Mark as Sold (SOLD OUT Badge &amp; Recently Sold Collection)
+                      </span>
+                      <span className="text-[11px] text-gray-500 block mt-0.5">
+                        Displays the luxury SOLD OUT badge, disables Add to Cart &amp; Buy Now, keeps the product visible, and features it in Recently Sold. Uncheck anytime to make Available again.
+                      </span>
+                    </div>
+                  </label>
+                  <span
+                    className={`self-start sm:self-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                      editingProduct.isSold
+                        ? 'bg-[#6D1829] text-[#FCE28B] border border-[#E9C66B]'
+                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    }`}
+                  >
+                    {editingProduct.isSold ? 'SOLD OUT' : 'AVAILABLE'}
+                  </span>
                 </div>
               </div>
 

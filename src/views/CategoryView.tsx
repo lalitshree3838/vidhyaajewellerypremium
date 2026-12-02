@@ -8,6 +8,7 @@ import {
   CategorySectionKey
 } from '../types';
 import { ProductCard } from '../components/ProductCard';
+import { isProductSold } from '../components/SoldOutBadge';
 import { MetadataManager } from '../components/MetadataManager';
 import { isGenuineProduct, isGenuineImageUrl, isGenuineVideoUrl, resolveCategoryCoverImage } from '../lib/sampleData';
 import {
@@ -196,7 +197,7 @@ export const CategoryView: React.FC<CategoryViewProps> = ({
     }
 
     if (inStockOnly) {
-      result = result.filter((p) => p.inStock);
+      result = result.filter((p) => !isProductSold(p));
     }
 
     // Sort

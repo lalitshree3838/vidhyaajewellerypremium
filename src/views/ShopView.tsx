@@ -14,6 +14,7 @@ import { MetadataManager } from '../components/MetadataManager';
 import { isGenuineProduct, isGenuineImageUrl } from '../lib/sampleData';
 import { filterProductsByNavSlug, getNavHeadingInfo } from '../lib/navigationConfig';
 import { hasRenderableProductImage, useAvailableMediaInventory } from '../lib/storageService';
+import { isProductSold, getSoldTimestamp } from '../components/SoldOutBadge';
 
 interface ShopViewProps {
   products: Product[];
@@ -80,6 +81,8 @@ export const COLLECTION_SLUG_MAP: Record<string, { label: string; keywords: stri
   'chain-collection': { label: 'Mangalsutra & Pearl Haar', keywords: ['mangalsutra', 'haar'] },
   '925-silver-jewellery': { label: 'Oxidised Temple Jewellery', keywords: ['temple', 'oxidised'], categoryId: 'necklaces' },
   'anklets-collection': { label: 'Traditional Temple Heirlooms', keywords: ['temple', 'ganesha'] },
+  'recently-sold': { label: 'Recently Sold', keywords: [] },
+  'sold-out': { label: 'Recently Sold', keywords: [] },
 };
 
 export const ShopView: React.FC<ShopViewProps> = ({
@@ -211,7 +214,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           );
           if (!hasFinish) return false;
         }
-        if (inStockOnly && !p.inStock) return false;
+        if (inStockOnly && isProductSold(p)) return false;
         if (minRating > 0 && p.rating < minRating) return false;
         if (p.price < priceRange[0] || p.price > priceRange[1]) return false;
         return true;
@@ -222,6 +225,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
         if (sortBy === 'newest') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         if (sortBy === 'rating') return b.rating - a.rating;
         if (sortBy === 'bestseller') return (b.isBestseller ? 1 : 0) - (a.isBestseller ? 1 : 0);
+        const navLower = (navSlug || '').toLowerCase();
+        if (navLower === 'recently-sold' || navLower === 'sold-out' || navLower === 'sold') {
+          return getSoldTimestamp(b) - getSoldTimestamp(a);
+        }
         // featured default: keep renderable photo products first while preserving catalog order
         const aHas = hasRenderableProductImage(a, mediaInventory) ? 1 : 0;
         const bHas = hasRenderableProductImage(b, mediaInventory) ? 1 : 0;
@@ -592,12 +599,16 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 <Sparkles className="w-8 h-8" />
               </div>
               <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#241C1A]">
-                {navSlug && navSlug !== 'all'
+                {(navSlug || '').toLowerCase() === 'recently-sold' || (navSlug || '').toLowerCase() === 'sold-out'
+                  ? 'No Recently Sold Pieces Yet'
+                  : navSlug && navSlug !== 'all'
                   ? `No products available in this ${navInfo.isCategory ? 'category' : 'collection'} yet`
                   : 'No Jewellery Found Matching Filters'}
               </h3>
               <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto leading-relaxed">
-                {navSlug && navSlug !== 'all'
+                {(navSlug || '').toLowerCase() === 'recently-sold' || (navSlug || '').toLowerCase() === 'sold-out'
+                  ? 'All handcrafted designs in our atelier are currently available to order. Any piece marked Sold Out will automatically appear in this Recently Sold showcase.'
+                  : navSlug && navSlug !== 'all'
                   ? `New handcrafted designs for ${navInfo.title} are currently being crafted in our Roorkee, District Haridwar atelier. Connect directly with our jewellery concierge on WhatsApp (+91 7302187770) for personalized bespoke orders, or explore our complete jewellery catalogue.`
                   : 'Try widening your price range, clearing specific color finishes, or choosing a different category.'}
               </p>

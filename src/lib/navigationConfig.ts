@@ -4,6 +4,7 @@
  */
 
 import { Product } from '../types';
+import { isProductSold } from '../components/SoldOutBadge';
 
 export interface NavDropdownItem {
   id: string;
@@ -38,6 +39,7 @@ export const SHOP_BY_COLLECTION_ITEMS: NavDropdownItem[] = [
   { id: 'kundan-and-polki-necklace-set', name: 'Kundan and Polki Necklace Set', type: 'collection', subtitle: 'Traditional Rajasthani Kundan' },
   { id: 'temple-jewellery', name: 'Temple Jewellery', type: 'collection', subtitle: 'Antique German Silver & Divine Idols' },
   { id: 'rajwada-collection', name: 'Rajwada Collection', type: 'collection', subtitle: 'Royal Rajputana Heritage Jewellery' },
+  { id: 'recently-sold', name: 'Recently Sold', type: 'collection', subtitle: 'Archived Patron Favourites & Sold-Out Pieces' },
 ];
 
 /**
@@ -57,7 +59,10 @@ export function filterProductsByNavSlug(products: Product[], slug: string): Prod
       return true;
     }
 
-    // 2. Curated collections (Trending / Best Sellers)
+    // 2. Curated collections (Trending / Best Sellers / Recently Sold)
+    if (f === 'recently-sold' || f === 'sold-out' || f === 'sold') {
+      return isProductSold(p);
+    }
     if (f === 'trending') {
       return !!p.isFeatured || !!p.isBestseller || (p.rating || 0) >= 4.8;
     }
@@ -379,6 +384,16 @@ export function getNavHeadingInfo(slug: string): { title: string; subtitle: stri
     'ragwada-collections': {
       title: 'Rajwada Heritage Collection',
       subtitle: 'Royal Rajputana craftsmanship with antique gold and polki silhouettes.',
+      isCategory: false,
+    },
+    'recently-sold': {
+      title: 'Recently Sold',
+      subtitle: 'Handcrafted VIDHYAA studio favourites recently claimed by our patrons — showcased here in our design archive.',
+      isCategory: false,
+    },
+    'sold-out': {
+      title: 'Recently Sold',
+      subtitle: 'Handcrafted VIDHYAA studio favourites recently claimed by our patrons — showcased here in our design archive.',
       isCategory: false,
     },
   };

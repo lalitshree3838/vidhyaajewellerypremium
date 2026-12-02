@@ -248,4 +248,83 @@
   animation-play-state: paused;
 }
 
+/* Luxury Glossy Wine Burgundy / Deep Maroon & Bright Embossed Gold SOLD Badge */
+@keyframes sold-out-sheen {
+  0% {
+    transform: translateX(-160%) skewX(-24deg);
+  }
+  28%, 100% {
+    transform: translateX(260%) skewX(-24deg);
+  }
+}
+
+.sold-out-crest {
+  position: relative;
+  overflow: hidden;
+  background-color: #6B1628;
+  background-image: linear-gradient(
+    152deg,
+    #9A273E 0%,
+    #74192C 42%,
+    #540F1E 78%,
+    #3B0813 100%
+  );
+  border: 1.5px solid #F3D175;
+  box-shadow:
+    0 8px 22px rgba(34, 4, 11, 0.46),
+    0 3px 8px rgba(34, 4, 11, 0.32),
+    0 0 14px rgba(243, 209, 117, 0.44),
+    0 0 0 1px rgba(96, 18, 35, 0.45),
+    inset 0 1.5px 1px rgba(255, 248, 220, 0.68),
+    inset 0 -2px 4px rgba(24, 2, 8, 0.72);
+}
+
+.sold-out-crest::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 247, 222, 0.34) 0%,
+    rgba(255, 244, 210, 0.08) 46%,
+    rgba(255, 255, 255, 0) 50%,
+    rgba(20, 2, 7, 0.24) 100%
+  );
+  pointer-events: none;
+}
+
+.sold-out-crest::after {
+  content: '';
+  position: absolute;
+  top: -18%;
+  bottom: -18%;
+  left: 0;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 244, 198, 0) 0%,
+    rgba(255, 236, 168, 0.42) 50%,
+    rgba(255, 244, 198, 0) 100%
+  );
+  animation: sold-out-sheen 4.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.sold-out-crest-text {
+  color: #FFE89E;
+  text-shadow:
+    0 -0.5px 0 rgba(255, 252, 232, 0.85),
+    0 1px 0 rgba(74, 14, 24, 0.96),
+    0 2px 3px rgba(28, 3, 9, 0.78),
+    0 0 10px rgba(247, 208, 96, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sold-out-crest::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+
 
